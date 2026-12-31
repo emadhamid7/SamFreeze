@@ -1,7 +1,11 @@
 package com.samfreeze.app.ui.oneui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -100,6 +104,35 @@ fun Card(modifier: Modifier = Modifier, color: Color = OneUi.colors.card, conten
 @Composable
 fun Divider(start: Dp = RowPadding, end: Dp = RowPadding) {
     Box(Modifier.fillMaxWidth().padding(start = start, end = end).height(0.8.dp).background(OneUi.colors.divider))
+}
+
+/** The outline of an app list, gently pulsing while the real one is being read. */
+@Composable
+fun PlaceholderRows(count: Int = 9) {
+    val pulse by rememberInfiniteTransition(label = "loading").animateFloat(
+        initialValue = 1f, targetValue = 0.45f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "pulse"
+    )
+    val fill = OneUi.colors.field
+    Card {
+        Column(Modifier.graphicsLayer { alpha = pulse }.padding(vertical = 4.dp)) {
+            repeat(count) { index ->
+                Row(
+                    Modifier.fillMaxWidth().height(66.dp).padding(start = RowPadding, end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(fill))
+                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                        // Uneven lengths, as real names are.
+                        Box(Modifier.width((96 + index * 37 % 64).dp).height(13.dp).clip(CircleShape).background(fill))
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.width((130 + index * 53 % 60).dp).height(10.dp).clip(CircleShape).background(fill))
+                    }
+                    Box(Modifier.size(37.dp, 22.5.dp).clip(CircleShape).background(fill))
+                }
+            }
+        }
+    }
 }
 
 /** Small grey heading above a card. */

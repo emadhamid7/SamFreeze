@@ -156,10 +156,7 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
 
     /** Called when the app comes back to the front. */
     fun onResume() {
-        viewModelScope.launch {
-            if (!prefs.settings.first().refreshOnResume) return@launch
-            if (_state.value.root == RootState.AVAILABLE && !_state.value.loading) refresh()
-        }
+        if (_state.value.root == RootState.AVAILABLE && !_state.value.loading) refresh()
     }
 
     /** Re-reads every app and its state. The list stays on screen while this runs. */

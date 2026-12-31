@@ -142,15 +142,11 @@ fun AppRow(
 
 /**
  * Freeze switch at the end of a row. The line in front of it shows that the row
- * itself does something else: it opens the app's page. With [onInfo] there is
- * an info button for that as well.
+ * itself does something else: it opens the app's page.
  */
 @Composable
-fun RowSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, onInfo: (() -> Unit)? = null) {
+fun RowSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (onInfo != null) Box(
-            Modifier.size(40.dp).clip(CircleShape).pressable(role = Role.Button, onClick = onInfo), Alignment.Center
-        ) { Icon(Icons.Info, stringResource(R.string.app_info), tint = OneUi.colors.textSecondary, size = 22.dp) }
         Box(Modifier.padding(horizontal = 6.dp).width(0.8.dp).height(24.dp).background(OneUi.colors.divider))
         Switch(checked, onCheckedChange)
     }

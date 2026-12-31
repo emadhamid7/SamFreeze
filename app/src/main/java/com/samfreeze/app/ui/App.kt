@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import com.samfreeze.app.ui.oneui.FloatingBar
 import com.samfreeze.app.ui.oneui.Haptic
 import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.LocalHaptics
+import com.samfreeze.app.ui.oneui.LocalTopRequest
 import com.samfreeze.app.ui.oneui.OverlayHost
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.screens.AboutScreen
@@ -151,7 +153,12 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
 @Composable
 private fun MainTabs(state: UiState, vm: MainViewModel, tab: Int, onTab: (Int) -> Unit, open: (String) -> Unit) {
     var selecting by remember { mutableStateOf(false) }
+    var topRequest by remember { mutableStateOf(0) }
     val tabs = rememberSaveableStateHolder()
+    // Tapping the tab that is already open goes back to its top.
+    fun choose(to: Int) {
+        if (to == tab) topRequest++ else onTab(to)
+    }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = tab,
@@ -166,11 +173,13 @@ private fun MainTabs(state: UiState, vm: MainViewModel, tab: Int, onTab: (Int) -
             modifier = Modifier.fillMaxSize()
         ) { shown ->
             BackdropHost {
-                tabs.SaveableStateProvider(shown) {
-                    when (shown) {
-                        TAB_QUICK_STOP -> QuickStopTab(state, vm, open)
-                        TAB_CARE -> CareTab(state, vm, open)
-                        else -> AppsTab(state, vm, open, onSelectionChange = { selecting = it })
+                CompositionLocalProvider(LocalTopRequest provides topRequest) {
+                    tabs.SaveableStateProvider(shown) {
+                        when (shown) {
+                            TAB_QUICK_STOP -> QuickStopTab(state, vm, open)
+                            TAB_CARE -> CareTab(state, vm, open)
+                            else -> AppsTab(state, vm, open, onSelectionChange = { selecting = it })
+                        }
                     }
                 }
             }
@@ -178,9 +187,9 @@ private fun MainTabs(state: UiState, vm: MainViewModel, tab: Int, onTab: (Int) -
         // The Apps tab puts its own action bar here while selecting.
         if (!(selecting && tab == TAB_APPS)) FloatingBar(
             listOf(
-                BarItem(Icons.Apps, stringResource(R.string.tab_apps), selected = tab == TAB_APPS) { onTab(TAB_APPS) },
-                BarItem(Icons.Stop, stringResource(R.string.quick_stop), selected = tab == TAB_QUICK_STOP) { onTab(TAB_QUICK_STOP) },
-                BarItem(Icons.Care, stringResource(R.string.tab_care), selected = tab == TAB_CARE) { onTab(TAB_CARE) }
+                BarItem(Icons.Apps, stringResource(R.string.tab_apps), selected = tab == TAB_APPS) { choose(TAB_APPS) },
+                BarItem(Icons.Stop, stringResource(R.string.quick_stop), selected = tab == TAB_QUICK_STOP) { choose(TAB_QUICK_STOP) },
+                BarItem(Icons.Care, stringResource(R.string.tab_care), selected = tab == TAB_CARE) { choose(TAB_CARE) }
             ),
             Modifier.align(Alignment.BottomCenter),
             tabs = true

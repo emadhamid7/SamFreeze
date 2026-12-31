@@ -210,14 +210,15 @@
     <!-- Modes -->
     <string name="modes">Modes</string>
     <string name="modes_desc">Freeze a group of apps with one switch</string>
-    <string name="modes_hint">Turning a mode on freezes its apps. Turning it off unfreezes them.</string>
+    <string name="modes_hint">Tap a mode to freeze its apps, and again to unfreeze them. Tap the pencil to edit it.</string>
     <string name="no_modes">No modes yet</string>
     <string name="no_modes_body">Make one for work, gaming or saving battery, and freeze its apps all at once.</string>
     <string name="create_mode">Create mode</string>
     <string name="edit_mode">Edit mode</string>
     <string name="mode_name">Mode name</string>
     <string name="mode">Mode</string>
-    <string name="mode_scheduled">%1$s, frozen %2$s to %3$s</string>
+    <string name="mode_times">%1$s to %2$s</string>
+    <string name="on">On</string>
     <string name="mode_schedule">Schedule</string>
     <string name="mode_schedule_desc">Freeze and unfreeze at set times</string>
     <string name="freeze_at">Freeze at</string>
@@ -349,7 +350,6 @@
     <string name="show_risk_dots_desc">Green is safe to freeze, red is not</string>
     <string name="confirm_before_freeze">Ask before freezing</string>
     <string name="confirm_before_freeze_desc">You\'re always asked for risky system apps</string>
-    <string name="refresh_on_resume">Refresh when reopened</string>
     <string name="automation">Automation</string>
     <string name="auto_quick_stop">Auto Quick stop</string>
     <string name="auto_clean">Auto clean cache</string>

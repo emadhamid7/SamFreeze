@@ -205,11 +205,6 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                     subtitle = stringResource(R.string.confirm_before_freeze_desc),
                     leading = { RowIcon(Icons.Question, 0xFFF2A007) }
                 )
-                Divider(RowIconInset)
-                SwitchRow(
-                    stringResource(R.string.refresh_on_resume), settings.refreshOnResume, { vm.edit { setRefreshOnResume(it) } },
-                    leading = { RowIcon(Icons.Sync, 0xFF14B8A6) }
-                )
             }
         }
         item(key = "automation") {

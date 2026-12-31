@@ -57,6 +57,7 @@ import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.MenuItem
 import com.samfreeze.app.ui.oneui.MoreButton
 import com.samfreeze.app.ui.oneui.PillButton
+import com.samfreeze.app.ui.oneui.PlaceholderRows
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SelectionToolbar
@@ -72,8 +73,11 @@ import kotlinx.coroutines.launch
 /** Ice blue, so the frozen apps are easy to find among the other tabs. */
 private val FrozenAccent = ChipAccent(Color(0xFF149BE0), Icons.Snowflake)
 
-/** Shown instead of a list while there is nothing to list yet. Returns true when it did so. */
-fun LazyListScope.notReady(state: UiState, onRetry: () -> Unit): Boolean {
+/**
+ * Shown instead of a page's content while there is none yet. Returns true when it did so.
+ * [rows] is for pages that are a list of apps, which show the outline of one.
+ */
+fun LazyListScope.notReady(state: UiState, onRetry: () -> Unit, rows: Boolean = true): Boolean {
     if (state.root == RootState.UNAVAILABLE) {
         item(key = "no_root") {
             EmptyState(
@@ -84,7 +88,8 @@ fun LazyListScope.notReady(state: UiState, onRetry: () -> Unit): Boolean {
     }
     if (state.root == RootState.CHECKING || state.loading) {
         item(key = "loading") {
-            Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Spinner() }
+            if (rows) PlaceholderRows()
+            else Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Spinner() }
         }
         return true
     }
@@ -202,7 +207,7 @@ fun AppsTab(
                 }
                 else -> null
             },
-            pinned = if (searching || state.loading) null else {
+            pinned = if (searching || state.root == RootState.UNAVAILABLE) null else {
                 {
                     Chips(
                         listOf(

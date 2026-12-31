@@ -55,6 +55,7 @@ import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.MenuItem
 import com.samfreeze.app.ui.oneui.MoreButton
 import com.samfreeze.app.ui.oneui.PillButton
+import com.samfreeze.app.ui.oneui.PlaceholderRows
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SectionTitle
@@ -84,9 +85,7 @@ fun levelDescription(level: FreezeLevel): String = stringResource(
     }
 )
 
-private fun LazyListScope.loadingItem() = item(key = "loading") {
-    Box(Modifier.fillMaxWidth().padding(top = 60.dp), Alignment.Center) { Spinner() }
-}
+private fun LazyListScope.loadingItem() = item(key = "loading") { PlaceholderRows() }
 
 /** Rows with a freeze switch, asking first where that is wanted. Shared by the tool screens. */
 @Composable
@@ -153,7 +152,7 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         actions = {
             ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" })
         },
-        pinned = if (state.loading || searching) null else {
+        pinned = if (state.root == RootState.UNAVAILABLE || searching) null else {
             {
                 Segments(
                     FreezeLevel.values().map { it to levelName(it) }, swipe.target, swipe::go,
@@ -185,13 +184,12 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
             modifier = swipe.content, slide = swipe.settled
         ) { app ->
             val frozen = state.showsFrozen(app)
-            val openInfo = { open(Routes.details(app.packageName)) }
             AppRow(
                 app, frozen = frozen, subtitleLines = 2,
                 showRisk = words.isNotEmpty(), // Results come from every group.
                 subtitle = app.uadInfo?.description?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: app.packageName,
-                onClick = openInfo,
-                trailing = { RowSwitch(frozen, { requestFreeze(app, it) }, onInfo = openInfo) }
+                onClick = { open(Routes.details(app.packageName)) },
+                trailing = { RowSwitch(frozen, { requestFreeze(app, it) }) }
             )
         }
         item(key = "source") { Hint(stringResource(R.string.debloat_source)) }
@@ -325,7 +323,7 @@ fun CacheScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
     }
 
     Screen(title = stringResource(R.string.clean_cache), subtitle = stringResource(R.string.clean_cache_desc), onBack = onBack) {
-        if (notReady(state, vm::checkRoot)) return@Screen
+        if (notReady(state, vm::checkRoot, rows = false)) return@Screen
         item(key = "clean") {
             Card {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

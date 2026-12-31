@@ -15,13 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** Moves between groups of the same list with a sideways swipe, or a tap on their tabs. */
 class SwipeState<T> internal constructor(
@@ -68,13 +69,11 @@ class SwipeState<T> internal constructor(
         }
     }
 
-    internal fun gestures(modifier: Modifier): Modifier = modifier.pointerInput(this) {
+    internal fun gestures(modifier: Modifier): Modifier = modifier.onSizeChanged { width = it.width.coerceAtLeast(1).toFloat() }.pointerInput(this) {
         val velocity = VelocityTracker()
         val fast = 700.dp.toPx()
-        width = size.width.toFloat()
         detectHorizontalDragGestures(
             onDragStart = {
-                width = size.width.toFloat() // Split screen may have changed it.
                 moving?.cancel()
                 velocity.resetTracking()
             },

@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +31,6 @@ import com.samfreeze.app.R
 import com.samfreeze.app.ui.MainViewModel
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.oneui.Card
-import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.FloatingBarSpace
 import com.samfreeze.app.ui.oneui.IconBadge
@@ -53,7 +48,6 @@ private const val GB = 1_000_000_000.0
 /** Overview and tools, laid out like Device care. */
 @Composable
 fun CareTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
-    var confirmUnfreezeAll by remember { mutableStateOf(false) }
     LaunchedEffect(state.apps.isEmpty()) {
         if (state.apps.isNotEmpty() && state.lastUsed == null) vm.loadUsage(sizes = false)
     }
@@ -65,13 +59,12 @@ fun CareTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
         actions = {
             MoreButton(
                 listOf(
-                    MenuItem(stringResource(R.string.unfreeze_all), enabled = state.frozenCount > 0) { confirmUnfreezeAll = true },
                     MenuItem(stringResource(R.string.settings)) { open(Routes.SETTINGS) }
                 )
             )
         }
     ) {
-        if (notReady(state, vm::checkRoot)) return@Screen
+        if (notReady(state, vm::checkRoot, rows = false)) return@Screen
 
         item(key = "overview") {
             Card {
@@ -128,14 +121,6 @@ fun CareTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
             }
         }
     }
-
-    if (confirmUnfreezeAll) ConfirmDialog(
-        title = stringResource(R.string.unfreeze_all_title),
-        message = pluralStringResource(R.plurals.unfreeze_all_body, state.frozenCount, state.frozenCount),
-        confirm = stringResource(R.string.unfreeze),
-        onDismiss = { confirmUnfreezeAll = false },
-        onConfirm = vm::unfreezeAll
-    )
 }
 
 private val ToolDividerInset = 76.dp

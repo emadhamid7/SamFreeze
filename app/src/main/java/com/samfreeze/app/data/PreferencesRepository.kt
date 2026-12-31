@@ -29,7 +29,6 @@ data class AppSettings(
     val showPackageNames: Boolean = true,
     val showRiskDots: Boolean = true,
     val confirmBeforeFreeze: Boolean = false,
-    val refreshOnResume: Boolean = true,
     val uninstallEnabled: Boolean = true,
     val sortOrder: SortOrder = SortOrder.NAME,
     /** 0 means off. */
@@ -49,7 +48,6 @@ class PreferencesRepository(private val context: Context) {
         val SHOW_PACKAGE_NAMES = booleanPreferencesKey("show_package_names")
         val SHOW_RISK_DOTS = booleanPreferencesKey("show_risk_dots")
         val CONFIRM_BEFORE_FREEZE = booleanPreferencesKey("confirm_before_freeze")
-        val REFRESH_ON_RESUME = booleanPreferencesKey("refresh_on_resume")
         val UNINSTALL_ENABLED = booleanPreferencesKey("advanced_uninstall_enabled")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val AUTO_CLEAR_CACHE = intPreferencesKey("auto_clear_cache_minutes")
@@ -81,7 +79,6 @@ class PreferencesRepository(private val context: Context) {
             showPackageNames = p[Keys.SHOW_PACKAGE_NAMES] ?: true,
             showRiskDots = p[Keys.SHOW_RISK_DOTS] ?: true,
             confirmBeforeFreeze = p[Keys.CONFIRM_BEFORE_FREEZE] ?: false,
-            refreshOnResume = p[Keys.REFRESH_ON_RESUME] ?: true,
             uninstallEnabled = p[Keys.UNINSTALL_ENABLED] ?: true,
             sortOrder = SortOrder.values().firstOrNull { it.name == p[Keys.SORT_ORDER] } ?: SortOrder.NAME,
             autoClearCacheMinutes = p[Keys.AUTO_CLEAR_CACHE] ?: 0,
@@ -97,7 +94,6 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setShowPackageNames(value: Boolean) = write(Keys.SHOW_PACKAGE_NAMES, value)
     suspend fun setShowRiskDots(value: Boolean) = write(Keys.SHOW_RISK_DOTS, value)
     suspend fun setConfirmBeforeFreeze(value: Boolean) = write(Keys.CONFIRM_BEFORE_FREEZE, value)
-    suspend fun setRefreshOnResume(value: Boolean) = write(Keys.REFRESH_ON_RESUME, value)
     suspend fun setUninstallEnabled(value: Boolean) = write(Keys.UNINSTALL_ENABLED, value)
     suspend fun setSortOrder(value: SortOrder) = write(Keys.SORT_ORDER, value.name)
     suspend fun setAutoClearCacheMinutes(value: Int) = write(Keys.AUTO_CLEAR_CACHE, value)

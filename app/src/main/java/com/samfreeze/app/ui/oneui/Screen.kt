@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,6 +125,15 @@ fun Screen(
 ) {
     val colors = OneUi.colors
     val pull = rememberPullState(onRefresh)
+    // Only for requests made while this page is showing.
+    val request = LocalTopRequest.current
+    val seen = remember { intArrayOf(request) }
+    LaunchedEffect(request) {
+        if (seen[0] != request) {
+            seen[0] = request
+            listState.glideToTop()
+        }
+    }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val expanded = if (headerAction != null) ExpandedHeight + HeaderActionHeight else ExpandedHeight
@@ -263,6 +273,15 @@ suspend fun LazyListState.toFirstRow(density: Density, docked: Boolean = true, h
     val extra = (if (docked) ToolbarHeight else 0.dp) + (if (headerAction) HeaderActionHeight else 0.dp)
     val rest = with(density) { (ExpandedHeight + extra).roundToPx() }
     if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > rest) scrollToItem(0, rest)
+}
+
+/** Counts how often the page was asked to go back to its top. */
+val LocalTopRequest = compositionLocalOf { 0 }
+
+suspend fun LazyListState.glideToTop() {
+    // Jump close first: animating over hundreds of rows takes seconds.
+    if (firstVisibleItemIndex > 30) scrollToItem(20)
+    animateScrollToItem(0)
 }
 
 /** The capsule that toolbar buttons sit in. */
@@ -436,11 +455,7 @@ fun GoToTop(listState: LazyListState, modifier: Modifier = Modifier) {
         Box(
             Modifier.padding(8.dp).size(44.dp).floating(CircleShape, 6.dp)
                 .pressable(role = Role.Button) {
-                    scope.launch {
-                        // Jump close first: animating over hundreds of rows takes seconds.
-                        if (listState.firstVisibleItemIndex > 30) listState.scrollToItem(20)
-                        listState.animateScrollToItem(0)
-                    }
+                    scope.launch { listState.glideToTop() }
                 },
             Alignment.Center
         ) { Icon(Icons.Up, stringResource(R.string.go_to_top), size = 20.dp) }

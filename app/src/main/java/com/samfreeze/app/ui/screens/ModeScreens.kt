@@ -3,14 +3,20 @@ package com.samfreeze.app.ui.screens
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,11 +38,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
+import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.Mode
 import com.samfreeze.app.model.ModeSchedule
 import com.samfreeze.app.modes.ModeTileService
@@ -49,15 +57,15 @@ import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.FloatingBar
 import com.samfreeze.app.ui.oneui.FloatingBarSpace
+import com.samfreeze.app.ui.oneui.Haptic
 import com.samfreeze.app.ui.oneui.Hint
-import com.samfreeze.app.ui.oneui.IconBadge
+import com.samfreeze.app.ui.oneui.Icon
 import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.PillButton
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SectionTitle
-import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.SwitchRow
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.ToolbarButton
@@ -71,9 +79,10 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 
-private val ModeColors = listOf(0xFF387AFF, 0xFFFF8126, 0xFF6C5CE7, 0xFF14B8A6, 0xFFE84393, 0xFF3DBE5B)
+/** Dark enough for white text. */
+private val ModeColors = listOf(0xFF2F6FF0, 0xFFD95F0E, 0xFF6C5CE7, 0xFF0B857A, 0xFFD6337F, 0xFF23893C)
 
-/** Groups of apps that freeze together, each with one switch. */
+/** Groups of apps that freeze together, each a tile that is tapped on and off. */
 @Composable
 fun ModesScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     val requestFreeze = rememberFreezeManyRequest(state, vm)
@@ -83,7 +92,7 @@ fun ModesScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBac
         onBack = onBack,
         actions = { ToolbarButton(Icons.Add, stringResource(R.string.create_mode), { open(Routes.newMode(emptySet())) }) }
     ) {
-        if (notReady(state, vm::checkRoot)) return@Screen
+        if (notReady(state, vm::checkRoot, rows = false)) return@Screen
         if (state.modes.isEmpty()) {
             item(key = "empty") {
                 EmptyState(Icons.Routine, stringResource(R.string.no_modes), stringResource(R.string.no_modes_body)) {
@@ -92,28 +101,61 @@ fun ModesScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBac
             }
             return@Screen
         }
-        cardItems(state.modes.withIndex().toList(), key = { it.value.id }, dividerInset = 76.dp) { (index, mode) ->
-            val apps = state.apps.filter { it.packageName in mode.packages }
-            ListRow(
-                mode.name,
-                subtitle = pluralStringResource(R.plurals.n_apps, apps.size, apps.size).let { count ->
-                    mode.schedule?.let { stringResource(R.string.mode_scheduled, count, timeOfDay(it.freezeAt), timeOfDay(it.unfreezeAt)) } ?: count
-                },
-                leading = { IconBadge(Icons.Snowflake, Color(ModeColors[index % ModeColors.size])) },
-                onClick = { open(Routes.mode(mode.id)) },
-                trailing = {
-                    Switch(
-                        checked = apps.isNotEmpty() && apps.all { it.isFrozen },
-                        onCheckedChange = { on ->
-                            if (on) requestFreeze(mode.packages, mode.name)
-                            else vm.setFrozen(mode.packages, freeze = false, label = mode.name)
-                        },
-                        enabled = apps.isNotEmpty()
-                    )
+        items(state.modes.withIndex().chunked(2), key = { it.first().value.id }) { pair ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { (index, mode) ->
+                    ModeTile(
+                        mode, state.apps.filter { it.packageName in mode.packages }, Color(ModeColors[index % ModeColors.size]),
+                        Modifier.weight(1f), onEdit = { open(Routes.mode(mode.id)) }
+                    ) { on ->
+                        if (on) requestFreeze(mode.packages, mode.name)
+                        else vm.setFrozen(mode.packages, freeze = false, label = mode.name)
+                    }
                 }
-            )
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         item(key = "hint") { Hint(stringResource(R.string.modes_hint)) }
+    }
+}
+
+/** Filled in the mode's own colour while all of its [apps] are frozen. */
+@Composable
+private fun ModeTile(
+    mode: Mode, apps: List<AppInfo>, color: Color, modifier: Modifier, onEdit: () -> Unit, onToggle: (Boolean) -> Unit
+) {
+    val colors = OneUi.colors
+    val on = apps.isNotEmpty() && apps.all { it.isFrozen }
+    val fill by animateColorAsState(if (on) color else colors.card, tween(260), label = "mode")
+    val text = if (on) Color.White else colors.text
+    val quiet = if (on) Color.White.copy(alpha = 0.85f) else colors.textSecondary
+    val status = stringResource(if (on) R.string.on else R.string.off)
+    Column(
+        modifier.clip(RoundedCornerShape(26.dp)).background(fill)
+            .pressable(enabled = apps.isNotEmpty(), role = Role.Switch, haptic = if (on) Haptic.SWITCH_OFF else Haptic.SWITCH_ON) { onToggle(!on) }
+            .semantics { stateDescription = status }
+            .height(172.dp).padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.22f) else color), Alignment.Center) {
+                Icon(Icons.Snowflake, null, tint = Color.White, size = 24.dp)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(42.dp).clip(CircleShape).pressable(role = Role.Button, onClick = onEdit), Alignment.Center) {
+                Icon(Icons.Edit, stringResource(R.string.edit_mode), tint = quiet, size = 20.dp)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(mode.name, size = 18.sp, weight = FontWeight.SemiBold, color = text, maxLines = 1)
+        Text(
+            stringResource(R.string.history_line, status, pluralStringResource(R.plurals.n_apps, apps.size, apps.size)),
+            Modifier.padding(top = 1.dp), size = 14.sp, color = quiet, maxLines = 1
+        )
+        // Keeps its line when empty, so names line up across tiles.
+        Text(
+            mode.schedule?.let { stringResource(R.string.mode_times, timeOfDay(it.freezeAt), timeOfDay(it.unfreezeAt)) }.orEmpty(),
+            size = 13.sp, color = quiet, maxLines = 1
+        )
     }
 }
 
