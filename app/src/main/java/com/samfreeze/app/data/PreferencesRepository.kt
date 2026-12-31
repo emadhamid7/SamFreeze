@@ -32,7 +32,8 @@ data class AppSettings(
     val sortOrder: SortOrder = SortOrder.NAME,
     /** 0 means off. */
     val autoClearCacheMinutes: Int = 0,
-    val autoQuickStopMinutes: Int = 0
+    val autoQuickStopMinutes: Int = 0,
+    val autoUpdate: Boolean = false
 )
 
 /** Local settings, lists, modes and history. Nothing here ever leaves the phone. */
@@ -49,6 +50,7 @@ class PreferencesRepository(private val context: Context) {
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val AUTO_CLEAR_CACHE = intPreferencesKey("auto_clear_cache_minutes")
         val AUTO_QUICK_STOP = intPreferencesKey("auto_quick_stop_minutes")
+        val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val QUICK_STOP_LIST = stringSetPreferencesKey("quick_stop_list")
         val MODES = stringPreferencesKey("modes")
         val HISTORY = stringPreferencesKey("history")
@@ -72,7 +74,8 @@ class PreferencesRepository(private val context: Context) {
             uninstallEnabled = p[Keys.UNINSTALL_ENABLED] ?: true,
             sortOrder = SortOrder.values().firstOrNull { it.name == p[Keys.SORT_ORDER] } ?: SortOrder.NAME,
             autoClearCacheMinutes = p[Keys.AUTO_CLEAR_CACHE] ?: 0,
-            autoQuickStopMinutes = p[Keys.AUTO_QUICK_STOP] ?: 0
+            autoQuickStopMinutes = p[Keys.AUTO_QUICK_STOP] ?: 0,
+            autoUpdate = p[Keys.AUTO_UPDATE] ?: false
         )
     }
 
@@ -85,6 +88,7 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setUninstallEnabled(value: Boolean) = write(Keys.UNINSTALL_ENABLED, value)
     suspend fun setSortOrder(value: SortOrder) = write(Keys.SORT_ORDER, value.name)
     suspend fun setAutoClearCacheMinutes(value: Int) = write(Keys.AUTO_CLEAR_CACHE, value)
+    suspend fun setAutoUpdate(value: Boolean) = write(Keys.AUTO_UPDATE, value)
     suspend fun setAutoQuickStopMinutes(value: Int) = write(Keys.AUTO_QUICK_STOP, value)
 
     // ---- Lists ----

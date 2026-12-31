@@ -193,8 +193,8 @@ fun AppsTab(
                         listOf(
                             AppFilter.USER to stringResource(R.string.filter_user),
                             AppFilter.SYSTEM to stringResource(R.string.filter_system),
-                            AppFilter.FROZEN to stringResource(R.string.filter_frozen),
-                            AppFilter.ALL to stringResource(R.string.all)
+                            AppFilter.ALL to stringResource(R.string.all),
+                            AppFilter.FROZEN to stringResource(R.string.filter_frozen)
                         ),
                         selected = filter,
                         onSelect = { filter = it },
@@ -262,7 +262,7 @@ fun AppsTab(
             item(key = "hint") { Hint(stringResource(R.string.switch_hint)) }
         }
 
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 78.dp)) { GoToTop(listState) }
+        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 68.dp)) { GoToTop(listState) }
 
         // Always there on the main screen: the quickest way to what is safe to freeze.
         if (!selecting && !searching && state.root == RootState.AVAILABLE && !state.loading) {
@@ -272,7 +272,7 @@ fun AppsTab(
             FloatingButton(
                 Icons.Broom, stringResource(R.string.debloat), count = toFreeze,
                 onClick = { open(Routes.DEBLOAT) },
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = 92.dp)
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = 82.dp)
             )
         }
 

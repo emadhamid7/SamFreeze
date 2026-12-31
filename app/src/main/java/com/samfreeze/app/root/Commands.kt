@@ -44,6 +44,19 @@ object Commands {
     fun grantUsageAccess(ownPackage: String) =
         "cmd appops set --user $userId ${safe(ownPackage)} GET_USAGE_STATS allow"
 
+    /**
+     * Updates this app. Installing closes it, so the work runs in a session of
+     * its own that carries on and can open the new version.
+     */
+    fun installUpdate(apk: String, ownPackage: String, reopen: Boolean): String {
+        require('\'' !in apk) { "Unexpected path: $apk" }
+        val pkg = safe(ownPackage)
+        val copy = "/data/local/tmp/samfreeze-update.apk" // The installer cannot read an app's private files.
+        val start = if (reopen) "am start --user $userId -n $pkg/com.samfreeze.app.ui.MainActivity >/dev/null 2>&1; " else ""
+        return "cp '$apk' $copy && chmod 644 $copy && " +
+            "setsid sh -c 'pm install -r $copy; code=\$?; rm -f $copy; if [ \$code = 0 ]; then ${start}exit 0; fi; exit \$code'"
+    }
+
     // Only what is inside the cache folders is deleted, never the folders:
     // they carry an owner, group and SELinux label that apps rely on.
     private fun emptyDirs(vararg globs: String) =

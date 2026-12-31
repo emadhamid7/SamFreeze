@@ -112,7 +112,7 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
                 when {
                     route == Routes.MAIN -> MainTabs(state, vm, tab, { tab = it }, ::open)
                     route == Routes.SETTINGS -> SettingsScreen(state, vm, ::open, ::back)
-                    route == Routes.ABOUT -> AboutScreen(state, vm, ::back)
+                    route == Routes.ABOUT -> AboutScreen(vm, ::back)
                     route == Routes.DEBLOAT -> DebloatScreen(state, vm, ::open, ::back)
                     route == Routes.FROZEN -> FrozenScreen(state, vm, ::open, ::back)
                     route == Routes.UNUSED -> UnusedScreen(state, vm, ::open, ::back)

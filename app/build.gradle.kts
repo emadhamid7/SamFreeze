@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// The only place the version is set. The version code follows from it: 3.1.2 becomes 30102.
+val appVersion = "3.0.0"
+
 val releaseKeystore = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
 val canSignRelease = releaseKeystore.exists() && !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()
 
@@ -14,8 +17,8 @@ android {
         applicationId = "com.samfreeze.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.1.0"
+        versionCode = appVersion.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
+        versionName = appVersion
     }
 
     signingConfigs {

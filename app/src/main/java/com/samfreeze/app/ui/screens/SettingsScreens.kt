@@ -43,14 +43,16 @@ import com.samfreeze.app.data.Backup
 import com.samfreeze.app.ui.MainViewModel
 import com.samfreeze.app.ui.RootState
 import com.samfreeze.app.ui.UiState
+import com.samfreeze.app.ui.UpdateState
 import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.ChoiceDialog
+import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.ListRow
-import com.samfreeze.app.ui.oneui.PillButton
 import com.samfreeze.app.ui.oneui.Radio
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SectionTitle
+import com.samfreeze.app.ui.oneui.Spinner
 import com.samfreeze.app.ui.oneui.SwitchRow
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.pressable
@@ -91,6 +93,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     val settings = state.settings
     val dark = isDarkTheme(settings.theme)
     var choosingClean by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
     var choosingStop by remember { mutableStateOf(false) }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -204,6 +207,47 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                 )
             }
         }
+        item(key = "update") {
+            SectionTitle(stringResource(R.string.app_update))
+            Card {
+                val update = state.update
+                ListRow(
+                    stringResource(R.string.update_app),
+                    subtitle = when (update) {
+                        is UpdateState.Unknown -> stringResource(R.string.version_n, vm.appVersion)
+                        is UpdateState.Checking -> stringResource(R.string.update_checking)
+                        is UpdateState.Latest -> stringResource(R.string.update_latest, vm.appVersion)
+                        is UpdateState.Available -> stringResource(R.string.update_available, update.release.version)
+                        is UpdateState.Downloading -> stringResource(R.string.update_downloading, update.percent)
+                        is UpdateState.Installing -> stringResource(R.string.update_installing)
+                        is UpdateState.Failed -> update.reason
+                    },
+                    subtitleColor = when (update) {
+                        is UpdateState.Available -> OneUi.colors.primary
+                        is UpdateState.Failed -> OneUi.colors.danger
+                        else -> OneUi.colors.textSecondary
+                    },
+                    onClick = {
+                        if (update is UpdateState.Available) showUpdate = true
+                        else vm.checkForUpdate { showUpdate = true }
+                    },
+                    trailing = when (update) {
+                        is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> {
+                            { Spinner(Modifier.padding(end = 10.dp), size = 22.dp) }
+                        }
+                        is UpdateState.Available -> {
+                            { Box(Modifier.padding(end = 12.dp).size(9.dp).clip(CircleShape).background(OneUi.colors.danger)) }
+                        }
+                        else -> null
+                    }
+                )
+                Divider()
+                SwitchRow(
+                    stringResource(R.string.auto_update), settings.autoUpdate, { vm.setAutoUpdate(it) },
+                    subtitle = stringResource(R.string.auto_update_desc)
+                )
+            }
+        }
         item(key = "about") {
             Card(Modifier.padding(top = 18.dp)) {
                 ListRow(stringResource(R.string.about), onClick = { open(Routes.ABOUT) })
@@ -211,6 +255,17 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
         }
     }
 
+    val release = (state.update as? UpdateState.Available)?.release
+    if (showUpdate && release != null) ConfirmDialog(
+        title = stringResource(R.string.update_title, release.version),
+        message = release.notes.ifEmpty { stringResource(R.string.update_body) },
+        confirm = stringResource(R.string.update),
+        onDismiss = { showUpdate = false }
+    ) {
+        // Without root the browser takes over, and Android installs it from there.
+        if (state.root == RootState.AVAILABLE) vm.installUpdate(release)
+        else context.open(Intent(Intent.ACTION_VIEW, Uri.parse(release.apkUrl)))
+    }
     if (choosingStop) IntervalDialog(
         stringResource(R.string.auto_quick_stop), settings.autoQuickStopMinutes, { choosingStop = false }, vm::setAutoQuickStop
     )
@@ -255,25 +310,18 @@ private fun ThemeChoice(dark: Boolean, selected: Boolean, label: String, modifie
 
 /** Name, version and links, centred like the About page of any Samsung app. */
 @Composable
-fun AboutScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
+fun AboutScreen(vm: MainViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    val version = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-    }
+    val version = remember { vm.appVersion }
     fun browse(url: String) = context.open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     // No toolbar title: the name right below already says it.
     Screen(title = "", onBack = onBack, expandable = false) {
         item(key = "head") {
-            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AppLogo()
                 Text(stringResource(R.string.app_name), Modifier.padding(top = 16.dp), size = 28.sp, weight = FontWeight.SemiBold)
                 Text(stringResource(R.string.version_n, version), Modifier.padding(top = 2.dp), size = 15.sp, color = OneUi.colors.textSecondary)
-                Text(
-                    stringResource(R.string.list_size, state.listSize), Modifier.padding(top = 2.dp, bottom = 20.dp),
-                    size = 15.sp, color = OneUi.colors.textSecondary
-                )
-                PillButton(stringResource(R.string.update_list), vm::updateDebloatList, quiet = true, busy = state.listUpdating)
             }
         }
         item(key = "links") {

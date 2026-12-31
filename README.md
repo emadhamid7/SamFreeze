@@ -25,6 +25,7 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 
 **Settings**
 - Light, dark or phone theme, with an optional wallpaper accent color
+- App updates from GitHub releases, by hand or automatically
 - Backup and restore of frozen apps, lists and modes
 
 ## Safety
@@ -32,13 +33,14 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 - Apps your phone can't do without are never listed: System UI, Settings, the phone and permission services, your home screen, your root manager, and SamFreeze itself.
 - Expert and Unsafe apps always ask before freezing.
 - Nothing is written to a system partition. Apps are disabled with `pm disable-user` for the current user, so `pm enable <package>` from ADB undoes it.
-- The only network use is updating the debloat list, when you ask for it. The full list comes with the app.
+- The only network use is checking for app updates and newer debloat lists, when you ask for it or turn on auto update.
 
 ## Building
 
-Every push to `main` builds an APK and puts it in the `test-build` prerelease. A tag such as `v3.0.0` publishes a full release.
+- **Test build** runs on every push to `main` and puts the APK in the `test-build` prerelease.
+- **Release** runs by hand (Actions > Release > Run workflow). It publishes the version set as `appVersion` in `app/build.gradle.kts`, with `CHANGELOG.md` as its notes. The app offers that release to its users as an update.
 
-Signing uses the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. Without them the APK is signed with a debug key.
+Raise `appVersion` before each new release. Signing uses the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
 To build locally you need JDK 17, Android SDK 35 and Gradle 8.7 to 8.14:
 

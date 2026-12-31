@@ -150,7 +150,7 @@ fun QuickStopTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
             }
             item(key = "hint") { Hint(stringResource(R.string.quick_stop_hint)) }
         }
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 78.dp)) { GoToTop(listState) }
+        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 68.dp)) { GoToTop(listState) }
     }
 
     if (confirmClear) ConfirmDialog(

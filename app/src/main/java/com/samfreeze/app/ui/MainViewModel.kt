@@ -12,6 +12,7 @@ import com.samfreeze.app.SamFreezeApp
 import com.samfreeze.app.data.AppSettings
 import com.samfreeze.app.data.Backup
 import com.samfreeze.app.data.PackageRepository.OpResult
+import com.samfreeze.app.data.Release
 import com.samfreeze.app.model.AppDetails
 import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.AppState
@@ -42,6 +43,17 @@ data class Failures(val succeeded: Int, val failed: List<Pair<String, String>>)
 
 data class DeviceStats(val ramUsed: Long, val ramTotal: Long, val storageUsed: Long, val storageTotal: Long)
 
+/** Where the app's own update stands. */
+sealed class UpdateState {
+    object Unknown : UpdateState()
+    object Checking : UpdateState()
+    object Latest : UpdateState()
+    data class Available(val release: Release) : UpdateState()
+    data class Downloading(val percent: Int) : UpdateState()
+    object Installing : UpdateState()
+    data class Failed(val reason: String) : UpdateState()
+}
+
 data class UiState(
     /** False until the settings are in, so the app never flashes the wrong theme. */
     val settingsLoaded: Boolean = false,
@@ -62,6 +74,7 @@ data class UiState(
     val device: DeviceStats? = null,
     val listSize: Int = 0,
     val listUpdating: Boolean = false,
+    val update: UpdateState = UpdateState.Unknown,
     val progress: Progress? = null,
     val failures: Failures? = null
 ) {
@@ -409,6 +422,46 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
     fun setAutoQuickStop(minutes: Int) = edit {
         setAutoQuickStopMinutes(minutes)
         Automation.scheduleQuickStop(app, minutes)
+    }
+
+    fun setAutoUpdate(on: Boolean) = edit {
+        setAutoUpdate(on)
+        Automation.scheduleUpdates(app, on)
+    }
+
+    val appVersion: String get() = app.updater.currentVersion
+
+    private fun setUpdate(update: UpdateState) = _state.update { it.copy(update = update) }
+
+    /** Looks for a new version. [onFound] is called when there is one. */
+    fun checkForUpdate(onFound: () -> Unit) {
+        when (_state.value.update) {
+            is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> return
+            else -> setUpdate(UpdateState.Checking)
+        }
+        viewModelScope.launch {
+            app.updater.findUpdate().fold(
+                onSuccess = { release ->
+                    setUpdate(if (release == null) UpdateState.Latest else UpdateState.Available(release))
+                    if (release != null) onFound()
+                },
+                onFailure = { setUpdate(UpdateState.Failed(app.getString(R.string.update_check_failed))) }
+            )
+        }
+    }
+
+    fun installUpdate(release: Release) {
+        setUpdate(UpdateState.Downloading(0))
+        viewModelScope.launch {
+            val apk = app.updater.download(release) { setUpdate(UpdateState.Downloading(it)) }.getOrNull()
+            if (apk == null) {
+                setUpdate(UpdateState.Failed(app.getString(R.string.update_download_failed)))
+                return@launch
+            }
+            setUpdate(UpdateState.Installing)
+            val problem = app.updater.install(apk, reopen = true)
+            setUpdate(UpdateState.Failed(app.getString(R.string.update_install_failed, problem)))
+        }
     }
 
     fun updateDebloatList() {

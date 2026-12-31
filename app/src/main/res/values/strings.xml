@@ -168,7 +168,6 @@
         <item quantity="one">%d app on your phone</item>
         <item quantity="other">%d apps on your phone</item>
     </plurals>
-    <string name="freeze_level_body">They\'re rated safe, but check the list for anything you use first. You can unfreeze them at any time.</string>
     <string name="debloat_source">Ratings and descriptions come from the Universal Android Debloater community list. Tap an app to see what it does before you freeze it.</string>
     <string name="level_recommended">Safe</string>
     <string name="level_recommended_desc">Bloat, duplicate apps and extras. Fine to freeze on almost any phone.</string>
@@ -178,9 +177,8 @@
     <string name="level_expert_desc">Freezing these can break things such as camera features, carrier services or themes.</string>
     <string name="level_unsafe">Unsafe</string>
     <string name="level_unsafe_desc">Core system apps. Freezing one can stop your phone from starting up.</string>
-    <string name="list_size">%1$d packages in the debloat list</string>
-    <string name="update_list">Update debloat list</string>
-    <string name="list_updated">Debloat list updated. It now has %1$d packages.</string>
+    <string name="list_size">%1$,d packages in the debloat list</string>
+    <string name="list_updated">Debloat list updated. It now has %1$,d packages.</string>
     <string name="list_update_failed">Couldn\'t download the list. Check your connection and try again.</string>
 
     <!-- Modes -->
@@ -328,6 +326,22 @@
     <string name="allow_uninstall">Allow uninstalling</string>
     <string name="allow_uninstall_desc">Show an Uninstall button on each app\'s page</string>
 
+    <string name="app_update">App update</string>
+    <string name="update">Update</string>
+    <string name="update_app">Update SamFreeze</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_latest">You have the latest version (%1$s)</string>
+    <string name="update_available">New version %1$s available</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_installing">Installing… SamFreeze will restart.</string>
+    <string name="update_check_failed">Couldn\'t check for updates. Check your connection and try again.</string>
+    <string name="update_download_failed">Couldn\'t download the update. Tap to try again.</string>
+    <string name="update_install_failed">Couldn\'t install the update. %1$s</string>
+    <string name="update_title">Update to version %1$s?</string>
+    <string name="update_body">SamFreeze will restart when it\'s done.</string>
+    <string name="auto_update">Auto update</string>
+    <string name="auto_update_desc">Install new versions over Wi-Fi while SamFreeze isn\'t open</string>
+
     <!-- About -->
     <string name="about">About SamFreeze</string>
     <string name="version_n">Version %1$s</string>
@@ -340,7 +354,7 @@
     <string name="credits">Credits</string>
     <string name="credit_emad">Emad Hamid</string>
     <string name="credit_emad_desc">Creator and developer</string>
-    <string name="credit_uad">UAD-NG</string>
-    <string name="credit_uad_desc">Debloat list and app descriptions from the Universal Android Debloater Next Generation project</string>
+    <string name="credit_uad">Universal Android Debloater</string>
+    <string name="credit_uad_desc">Provides debloat list and app descriptions for over 5000+ apps</string>
     <string name="made_by">Made with 🤍 by Emad</string>
 </resources>

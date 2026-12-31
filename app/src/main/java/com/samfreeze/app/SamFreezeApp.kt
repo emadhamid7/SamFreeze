@@ -4,6 +4,7 @@ import android.app.Application
 import com.samfreeze.app.data.PackageRepository
 import com.samfreeze.app.data.PreferencesRepository
 import com.samfreeze.app.data.UadListRepository
+import com.samfreeze.app.data.Updater
 import com.samfreeze.app.root.RootShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,7 @@ class SamFreezeApp : Application() {
     val packages by lazy { PackageRepository(this, rootShell) }
     val preferences by lazy { PreferencesRepository(this) }
     val uadList by lazy { UadListRepository(this) }
+    val updater by lazy { Updater(this, rootShell) }
 
     /** For work that has to outlive the screen, widget or tile that started it. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

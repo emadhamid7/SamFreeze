@@ -85,7 +85,7 @@ private val ExpandedHeight = 136.dp
 private val BarCorner = 22.dp
 
 /** Room to leave at the end of a list so the floating bar never covers the last row. */
-val FloatingBarSpace = 96.dp
+val FloatingBarSpace = 86.dp
 
 /**
  * The page every One UI app is built on: a large centred title that scrolls
@@ -345,7 +345,7 @@ class BarItem(
 fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boolean = false) {
     val colors = OneUi.colors
     Row(
-        modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
+        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
             .widthIn(max = 420.dp)
             .fillMaxWidth()
             .floating(RoundedCornerShape(BarCorner), 14.dp)

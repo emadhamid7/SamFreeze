@@ -3,6 +3,7 @@ package com.samfreeze.app.ui.screens
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.formatBytes
 import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.ConfirmDialog
+import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.Hint
 import com.samfreeze.app.ui.oneui.IconBadge
@@ -88,12 +90,10 @@ private fun rememberFreezeRequest(state: UiState, vm: MainViewModel): (AppInfo, 
 @Composable
 fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     var level by rememberSaveable { mutableStateOf(FreezeLevel.RECOMMENDED) }
-    var confirmAll by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val requestFreeze = rememberFreezeRequest(state, vm)
     val apps = remember(state.apps, level) { state.apps.filter { it.uadInfo?.freezeLevel == level }.byName() }
-    val active = apps.filter { !it.isFrozen }
 
     var shown by remember { mutableStateOf(level) }
     LaunchedEffect(level) {
@@ -116,11 +116,6 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
                 )
             }
         },
-        actions = {
-            MoreButton(
-                listOf(MenuItem(stringResource(R.string.update_list), enabled = !state.listUpdating) { vm.updateDebloatList() })
-            )
-        }
     ) {
         if (notReady(state, vm::checkRoot)) return@Screen
         item(key = "about") {
@@ -128,10 +123,18 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 17.dp)) {
                     Text(pluralStringResource(R.plurals.n_apps_on_phone, apps.size, apps.size), weight = FontWeight.SemiBold)
                     Text(levelDescription(level), Modifier.padding(top = 3.dp), size = 14.sp, color = OneUi.colors.textSecondary)
-                    // Only the safe group can be frozen in one go. The rest deserve a look one by one.
-                    if (level == FreezeLevel.RECOMMENDED && active.isNotEmpty()) PillButton(
-                        pluralStringResource(R.plurals.freeze_all_n, active.size, active.size), { confirmAll = true },
-                        Modifier.fillMaxWidth().padding(top = 15.dp)
+                }
+                Divider()
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.list_size, state.listSize), Modifier.weight(1f).padding(end = 12.dp),
+                        size = 14.sp, color = OneUi.colors.textSecondary
+                    )
+                    PillButton(
+                        stringResource(R.string.update), vm::updateDebloatList, quiet = true, small = true, busy = state.listUpdating
                     )
                 }
             }
@@ -149,13 +152,6 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         }
         item(key = "source") { Hint(stringResource(R.string.debloat_source)) }
     }
-
-    if (confirmAll) ConfirmDialog(
-        title = pluralStringResource(R.plurals.freeze_n_title, active.size, active.size),
-        message = stringResource(R.string.freeze_level_body),
-        confirm = stringResource(R.string.freeze),
-        onDismiss = { confirmAll = false }
-    ) { vm.setFrozen(active.map { it.packageName }, freeze = true) }
 }
 
 @Composable
