@@ -1,244 +1,249 @@
 package com.samfreeze.app.data
 
+import android.app.usage.StorageStatsManager
+import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.graphics.drawable.Drawable
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
+import android.os.Process
 import android.util.Log
+import android.util.LruCache
 import com.samfreeze.app.model.AppInfo
-import com.samfreeze.app.model.AppSource
 import com.samfreeze.app.model.AppState
+import com.samfreeze.app.model.AppStorage
 import com.samfreeze.app.root.Commands
 import com.samfreeze.app.root.RootShell
 import com.samfreeze.app.util.ProtectedPackages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SamFreeze"
+private const val ICON_PX = 144
 
 /**
- * Discovers installed applications and their real enabled/disabled state
- * directly from PackageManager (the authoritative source — never trusted
- * from a local cache), and performs freeze/unfreeze operations through
- * [RootShell], always re-querying actual state afterward so the UI can
- * never show a state that doesn't match reality.
- *
- * Packages in the hidden safety list ([ProtectedPackages]) are filtered
- * out of every result here — they never reach the UI at all, not even as
- * a disabled/locked row, per design: nothing about them is user-editable.
+ * Reads installed apps and their real state from PackageManager and changes
+ * them through [RootShell]. State is always read back after a change, never
+ * assumed.
  */
-class PackageRepository(
-    private val context: Context,
-    private val rootShell: RootShell = RootShell.getInstance()
-) {
-    private val pm: PackageManager get() = context.packageManager
-
-    /**
-     * In-memory icon cache. This is the fix for the scroll stutter: without
-     * it, every row re-fetched its icon from PackageManager (a real decode,
-     * not free) every single time it scrolled back into view, since
-     * LazyColumn recycles and recomposes rows constantly while scrolling.
-     * Icons never change during a session, so caching them once is safe.
-     */
-    private val iconCache = ConcurrentHashMap<String, Drawable>()
-
-    /**
-     * Loads the full installed-app list (not just launchable apps) with
-     * their current enabled state, minus the hidden safety-list packages.
-     * Icons are NOT loaded here — see [loadIcon] which callers should
-     * invoke lazily per-row off the main thread (e.g. as items become visible).
-     */
-    suspend fun loadInstalledApps(): List<AppInfo> = withContext(Dispatchers.Default) {
-        val apps: List<ApplicationInfo> = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getInstalledApplications(0)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "getInstalledApplications failed: ${t.javaClass.simpleName}: ${t.message}")
-            emptyList()
-        }
-
-        val hidden = ProtectedPackages.defaultProtectedSet(apps.map { it.packageName })
-
-        apps.filter { it.packageName !in hidden }
-            .map { appInfo ->
-                val label = try {
-                    pm.getApplicationLabel(appInfo).toString()
-                } catch (t: Throwable) {
-                    appInfo.packageName
-                }
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val versionName = try {
-                    pm.getPackageInfo(appInfo.packageName, 0).versionName
-                } catch (t: Throwable) {
-                    null
-                }
-                AppInfo(
-                    packageName = appInfo.packageName,
-                    label = label,
-                    isSystemApp = isSystem,
-                    state = resolveState(appInfo.packageName),
-                    versionName = versionName,
-                    uid = appInfo.uid,
-                    source = classifySource(appInfo.packageName),
-                    apkPath = apkDirOf(appInfo)
-                )
-            }.sortedBy { it.label.lowercase() }
-    }
-
-    /**
-     * Directory the APK actually lives in (e.g. /system/priv-app/Foo), derived
-     * from sourceDir with the base.apk filename stripped off — that's the part
-     * that tells the user "where the app is from" (/system/app, /product, /data/app, etc).
-     */
-    private fun apkDirOf(appInfo: ApplicationInfo): String? {
-        val source = appInfo.sourceDir ?: return null
-        return try {
-            source.substringBeforeLast('/')
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    private fun classifySource(pkg: String): AppSource = when {
-        pkg.startsWith("com.samsung.") || pkg.startsWith("com.sec.") -> AppSource.SAMSUNG
-        pkg.startsWith("com.google.") -> AppSource.GOOGLE
-        pkg == "android" || pkg.startsWith("com.android.") -> AppSource.AOSP
-        else -> AppSource.OTHER
-    }
-
-    /** Loads a single app's icon off the calling (background) thread, cached after first fetch. */
-    suspend fun loadIcon(packageName: String): Drawable? = withContext(Dispatchers.IO) {
-        iconCache[packageName]?.let { return@withContext it }
-        try {
-            val icon = pm.getApplicationIcon(packageName)
-            iconCache[packageName] = icon
-            icon
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    /**
-     * Resolves the authoritative current state using the PackageManager
-     * API (not a root command, not a cache) — this covers reboot, another
-     * package manager, system updates, etc.
-     */
-    fun resolveState(packageName: String): AppState {
-        return try {
-            when (pm.getApplicationEnabledSetting(packageName)) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> AppState.ACTIVE
-
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> AppState.FROZEN
-
-                else -> AppState.UNKNOWN
-            }
-        } catch (t: Throwable) {
-            AppState.UNKNOWN
-        }
-    }
-
-    suspend fun refreshState(packageName: String): AppState = withContext(Dispatchers.Default) {
-        resolveState(packageName)
-    }
+class PackageRepository(private val context: Context, private val shell: RootShell) {
 
     sealed class OpResult {
-        data class Success(val newState: AppState) : OpResult()
-        data class Failure(val message: String, val details: String) : OpResult()
+        object Success : OpResult()
+        data class Failure(val reason: String) : OpResult()
     }
 
-    /** Hard client-side gate: never even attempt a root command for a hidden-list package. */
-    fun isHidden(packageName: String): Boolean = ProtectedPackages.isCriticalDefault(packageName) ||
-        ProtectedPackages.isLikelyLauncher(packageName)
+    private val pm: PackageManager get() = context.packageManager
 
-    suspend fun freeze(packageName: String): OpResult = withContext(Dispatchers.IO) {
-        if (isHidden(packageName)) {
-            return@withContext OpResult.Failure("This package is protected and cannot be frozen.", "")
-        }
-        val result = rootShell.execute(Commands.disableUser(packageName))
-        val actual = resolveState(packageName)
-        if (result.success && actual == AppState.FROZEN) {
-            OpResult.Success(actual)
+    // Holds ready-to-draw bitmaps, so scrolling never decodes an icon on the
+    // main thread. Bounded by bytes: about 200 icons.
+    private val icons = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    private fun installedPackages(flags: Int): List<PackageInfo> = try {
+        if (Build.VERSION.SDK_INT >= 33) {
+            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags.toLong()))
         } else {
-            OpResult.Failure(
-                message = "Unable to freeze this application.",
-                details = if (result.stderr.isNotBlank()) result.stderr else result.stdout
-            )
+            @Suppress("DEPRECATION")
+            pm.getInstalledPackages(flags)
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "Could not list packages: ${t.message}")
+        emptyList()
+    }
+
+    private fun labelOf(info: ApplicationInfo): String =
+        runCatching { pm.getApplicationLabel(info).toString() }.getOrNull()?.ifBlank { null } ?: info.packageName
+
+    private fun toAppInfo(pkg: PackageInfo): AppInfo? {
+        val info = pkg.applicationInfo ?: return null
+        return AppInfo(
+            packageName = pkg.packageName,
+            label = labelOf(info),
+            isSystemApp = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+            state = if (info.enabled) AppState.ACTIVE else resolveState(pkg.packageName),
+            versionName = pkg.versionName,
+            uid = info.uid,
+            installedAt = pkg.firstInstallTime,
+            apkPath = info.sourceDir?.substringBeforeLast('/')
+        )
+    }
+
+    /** Every installed app except protected ones. A protected app that is already frozen stays listed. */
+    suspend fun loadInstalledApps(): List<AppInfo> = withContext(Dispatchers.Default) {
+        val home = ProtectedPackages.homePackage(context)
+        installedPackages(0).mapNotNull(::toAppInfo).filter {
+            it.isFrozen || !ProtectedPackages.isProtected(context, it.packageName, home)
         }
     }
 
-    suspend fun unfreeze(packageName: String): OpResult = withContext(Dispatchers.IO) {
-        val result = rootShell.execute(Commands.enable(packageName))
-        val actual = resolveState(packageName)
-        if (result.success && actual == AppState.ACTIVE) {
-            OpResult.Success(actual)
-        } else {
-            OpResult.Failure(
-                message = "Unable to unfreeze this application.",
-                details = if (result.stderr.isNotBlank()) result.stderr else result.stdout
-            )
+    /** System apps removed for this user only. Their APK is still there, so they can come back. */
+    suspend fun loadUninstalledApps(): List<AppInfo> = withContext(Dispatchers.Default) {
+        installedPackages(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            .filter { pkg ->
+                val flags = pkg.applicationInfo?.flags ?: return@filter false
+                (flags and ApplicationInfo.FLAG_INSTALLED) == 0 && (flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            }
+            .mapNotNull(::toAppInfo)
+            .sortedBy { it.label.lowercase() }
+    }
+
+    fun cachedIcon(packageName: String): Bitmap? = icons.get(packageName)
+
+    suspend fun loadIcon(packageName: String): Bitmap? = icons.get(packageName) ?: withContext(Dispatchers.IO) {
+        try {
+            val drawable = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getApplicationInfo(
+                    packageName,
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+                ).loadIcon(pm)
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES).loadIcon(pm)
+            }
+            val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, ICON_PX, ICON_PX)
+            drawable.draw(Canvas(bitmap))
+            icons.put(packageName, bitmap)
+            bitmap
+        } catch (t: Throwable) {
+            null
         }
     }
 
-    suspend fun forceStop(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        rootShell.execute(Commands.forceStop(packageName)).success
-    }
+    fun resolveState(packageName: String): AppState = try {
+        when (pm.getApplicationEnabledSetting(packageName)) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> AppState.ACTIVE
 
-    /**
-     * Soft uninstall for the current user only (`pm uninstall --user 0`).
-     * Never touches /system, /product, or any partition — fully restorable
-     * by reinstalling. Gated behind the Advanced Settings toggle in the UI.
-     */
-    suspend fun uninstallForUser(packageName: String): OpResult = withContext(Dispatchers.IO) {
-        if (isHidden(packageName)) {
-            return@withContext OpResult.Failure("This package is protected and cannot be uninstalled.", "")
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> AppState.FROZEN
+
+            else -> AppState.UNKNOWN
         }
-        val result = rootShell.execute(Commands.uninstallForUser(packageName), timeoutMs = 30000)
-        if (result.success) {
-            OpResult.Success(AppState.UNKNOWN)
-        } else {
-            OpResult.Failure(
-                message = "Unable to uninstall this application.",
-                details = if (result.stderr.isNotBlank()) result.stderr else result.stdout
-            )
+    } catch (t: Throwable) {
+        AppState.UNKNOWN
+    }
+
+    fun isProtected(packageName: String): Boolean = ProtectedPackages.isProtected(context, packageName)
+
+    private fun isInstalled(packageName: String): Boolean =
+        runCatching { pm.getApplicationInfo(packageName, 0) }.isSuccess
+
+    private suspend fun run(command: () -> String, timeoutMs: Long = 20_000, verify: () -> Boolean): OpResult =
+        withContext(Dispatchers.IO) {
+            val line = try {
+                command()
+            } catch (e: IllegalArgumentException) {
+                return@withContext OpResult.Failure(e.message.orEmpty())
+            }
+            val result = shell.execute(line, timeoutMs)
+            if (verify()) OpResult.Success else OpResult.Failure(firstLine(result.output))
         }
+
+    /** The line that explains a failure: shell stack traces bury it under "at com.android…" lines. */
+    private fun firstLine(output: String): String =
+        output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().take(200)
+
+    suspend fun freeze(packageName: String): OpResult {
+        if (isProtected(packageName)) return OpResult.Failure("This app is protected")
+        return run({ Commands.disable(packageName) }) { resolveState(packageName) == AppState.FROZEN }
     }
 
-    fun launchIntent(packageName: String) = pm.getLaunchIntentForPackage(packageName)
+    suspend fun unfreeze(packageName: String): OpResult =
+        run({ Commands.enable(packageName) }) { resolveState(packageName) == AppState.ACTIVE }
 
-    fun canLaunch(packageName: String): Boolean = launchIntent(packageName) != null
-
-    /** Clears one app's cache only — never its data, never the APK. */
-    suspend fun clearCache(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        rootShell.execute(Commands.clearAppCache(packageName), timeoutMs = 20000).success
+    suspend fun uninstallForUser(packageName: String): OpResult {
+        if (isProtected(packageName)) return OpResult.Failure("This app is protected")
+        return run({ Commands.uninstallForUser(packageName) }, 60_000) { !isInstalled(packageName) }
     }
 
-    /**
-     * Clears cache for every installed app in one root round trip, and
-     * reports how many KB were actually freed (measured before/after, not
-     * just "the shell command exited 0" — that used to be true even when
-     * the underlying rm matched nothing or silently failed, since the
-     * command intentionally swallows individual rm errors).
-     */
-    suspend fun clearAllCaches(): CacheClearResult = withContext(Dispatchers.IO) {
-        val before = footprintKb()
-        val ran = rootShell.execute(Commands.clearAllCaches(), timeoutMs = 90000).success
-        val after = footprintKb()
-        CacheClearResult(ranOk = ran, freedKb = (before - after).coerceAtLeast(0))
+    suspend fun restore(packageName: String): OpResult =
+        run({ Commands.installExisting(packageName) }, 60_000) { isInstalled(packageName) }
+
+    /** Stops every package in [packages] that may be stopped, and returns the ones it was asked to stop. */
+    suspend fun forceStop(packages: Collection<String>): Set<String> = withContext(Dispatchers.IO) {
+        val targets = packages.filter { !isProtected(it) }
+        if (targets.isEmpty()) return@withContext emptySet()
+        val result = runCatching { shell.execute(Commands.forceStopAll(targets), 15_000L + targets.size * 1_500L) }
+        if (result.getOrNull()?.success == true) targets.toSet() else emptySet()
     }
 
-    private suspend fun footprintKb(): Long {
-        val result = rootShell.execute(Commands.cacheFootprintKb(), timeoutMs = 30000)
-        return result.stdout.trim().toLongOrNull() ?: 0L
+    suspend fun runningPackages(): Set<String> {
+        val result = shell.execute(Commands.listRunningProcesses())
+        if (!result.success) return emptySet()
+        // Services often run in their own process, named "package:something".
+        return result.output.lineSequence().map { it.trim().substringBefore(':') }.filter { '.' in it }.toSet()
+    }
+
+    suspend fun isBackgroundAllowed(packageName: String): Boolean {
+        val result = shell.execute(Commands.getBackgroundMode(packageName))
+        val mode = result.output.lineSequence().firstOrNull { it.trim().startsWith("RUN_ANY_IN_BACKGROUND") }.orEmpty()
+        return !(mode.contains("ignore") || mode.contains("deny"))
+    }
+
+    suspend fun setBackgroundAllowed(packageName: String, allowed: Boolean): Boolean =
+        shell.execute(Commands.setBackgroundAllowed(packageName, allowed)).success
+
+    fun launchIntent(packageName: String): Intent? =
+        runCatching { pm.getLaunchIntentForPackage(packageName) }.getOrNull()
+
+    // ---- Storage and usage ----
+
+    suspend fun grantUsageAccess() {
+        shell.execute(Commands.grantUsageAccess(context.packageName))
+    }
+
+    suspend fun storageOf(packageName: String): AppStorage? = withContext(Dispatchers.IO) {
+        runCatching {
+            val manager = context.getSystemService(StorageStatsManager::class.java)
+            val uuid = pm.getApplicationInfo(packageName, 0).storageUuid
+            val stats = manager.queryStatsForPackage(uuid, packageName, Process.myUserHandle())
+            // Android counts the cache as part of the data size.
+            AppStorage(stats.appBytes, (stats.dataBytes - stats.cacheBytes).coerceAtLeast(0), stats.cacheBytes)
+        }.getOrNull()
+    }
+
+    suspend fun storageOfAll(packages: List<String>): Map<String, AppStorage> {
+        val out = HashMap<String, AppStorage>(packages.size)
+        for (pkg in packages) storageOf(pkg)?.let { out[pkg] = it }
+        return out
+    }
+
+    /** When each app was last opened, as far back as Android remembers (about a year). */
+    suspend fun lastUsedTimes(): Map<String, Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            context.getSystemService(UsageStatsManager::class.java)
+                .queryAndAggregateUsageStats(now - 365L * 24 * 60 * 60 * 1000, now)
+                .mapValues { it.value.lastTimeUsed }
+                .filterValues { it > 0 }
+        }.getOrDefault(emptyMap())
+    }
+
+    // ---- Cache ----
+
+    suspend fun clearCache(packageName: String): Boolean =
+        shell.execute(Commands.clearAppCache(packageName), 60_000).success
+
+    /** Bytes that [clearAllCaches] could free, or null when it could not be measured. */
+    suspend fun cacheFootprint(): Long? {
+        val result = shell.execute(Commands.cacheSizes(), 90_000)
+        if (!result.success) return null
+        return result.output.lineSequence().sumOf { it.trim().substringBefore('\t').substringBefore(' ').toLongOrNull() ?: 0L } * 1024
+    }
+
+    /** Bytes actually freed, measured before and after, or null when it failed. */
+    suspend fun clearAllCaches(): Long? {
+        val before = cacheFootprint() ?: return null
+        if (!shell.execute(Commands.clearAllCaches(), 180_000).success) return null
+        val after = cacheFootprint() ?: return null
+        return (before - after).coerceAtLeast(0)
     }
 }
-
-data class CacheClearResult(val ranOk: Boolean, val freedKb: Long)

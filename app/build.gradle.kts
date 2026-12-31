@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystore = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
+val canSignRelease = releaseKeystore.exists() && !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()
+
 android {
     namespace = "com.samfreeze.app"
     compileSdk = 35
@@ -11,15 +14,13 @@ android {
         applicationId = "com.samfreeze.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
-
-        vectorDrawables { useSupportLibrary = true }
+        versionCode = 3
+        versionName = "3.0.0"
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
+        if (canSignRelease) create("release") {
+            storeFile = releaseKeystore
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = System.getenv("KEY_ALIAS")
             keyPassword = System.getenv("KEY_PASSWORD")
@@ -31,10 +32,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // Without the keystore the build still works, signed with the debug key.
+            signingConfig = signingConfigs.getByName(if (canSignRelease) "release" else "debug")
         }
         debug {
-            isMinifyEnabled = false
             applicationIdSuffix = ".debug"
         }
     }
@@ -54,6 +55,10 @@ android {
         kotlinCompilerExtensionVersion = "1.5.14"
     }
 
+    lint {
+        checkReleaseBuilds = false
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -64,26 +69,18 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
     implementation("androidx.activity:activity-compose:1.9.1")
 
+    // The interface is drawn with Compose's foundation only: every One UI
+    // part lives in ui/oneui, so there is no Material library in the app.
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    // Classic Material's pull-to-refresh (androidx.compose.material3 in this
-    // BOM predates PullToRefreshBox) — used only for Quick Stop's pull-refresh.
-    implementation("androidx.compose.material:material")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

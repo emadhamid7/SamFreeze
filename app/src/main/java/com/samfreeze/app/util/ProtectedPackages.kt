@@ -1,23 +1,18 @@
 package com.samfreeze.app.util
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+
 /**
- * Fixed, non-editable safety list. Packages matched here are excluded
- * entirely from every list the app shows (they never render as a row,
- * locked or otherwise) and are hard-blocked, client-side, from ever
- * reaching a root freeze/unfreeze/uninstall command — regardless of
- * which freeze level or "freeze everything" mode is applied.
- *
- * Kept intentionally small and pattern-based rather than an enormous
- * hard-coded Samsung app list: Samsung package names vary by One UI
- * version / device / CSC / region, so this protects via a short list of
- * well-known critical IDs plus a couple of narrow prefix patterns for
- * launcher/systemui-shaped packages, rather than trying to enumerate
- * every OEM package.
+ * Packages SamFreeze refuses to freeze, stop or uninstall, whatever the user
+ * taps. Freezing one of these leaves the phone unusable, or leaves no way to
+ * undo it (this app and the root manager). They are hidden from the lists,
+ * unless something else already froze them, so they can still be unfrozen.
  */
 object ProtectedPackages {
 
-    /** Always-protected by default, cannot silently be freed without a warning dialog. */
-    val CRITICAL_DEFAULTS: Set<String> = setOf(
+    private val CRITICAL = setOf(
         "android",
         "com.android.systemui",
         "com.android.settings",
@@ -25,32 +20,43 @@ object ProtectedPackages {
         "com.google.android.packageinstaller",
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
+        "com.samsung.android.permissioncontroller",
         "com.android.shell",
-        "com.android.providers.settings"
+        "com.android.phone",
+        "com.android.server.telecom",
+        "com.android.providers.settings",
+        "com.android.providers.telephony",
+        "com.android.providers.media",
+        "com.android.providers.media.module",
+        "com.google.android.providers.media.module",
+        "com.android.externalstorage",
+        // Root managers: freezing one takes root away from this app as well.
+        "com.topjohnwu.magisk",
+        "io.github.vvb2060.magisk",
+        "io.github.huskydg.magisk",
+        "me.weishu.kernelsu",
+        "com.rifsxd.ksunext",
+        "com.sukisu.ultra",
+        "me.bmax.apatch"
     )
 
-    /**
-     * Narrow substring patterns used only to flag likely launcher packages
-     * as protected-by-default. This is intentionally conservative (a few
-     * well-known fragments) rather than a giant enumerated Samsung list.
-     */
-    private val LAUNCHER_PATTERNS = listOf(
-        "android.launcher",
-        "sec.android.app.launcher",
-        "samsung.android.launcher"
-    )
+    private val LAUNCHER_PATTERNS = listOf("android.launcher", "sec.android.app.launcher")
 
-    fun isCriticalDefault(pkg: String): Boolean = pkg in CRITICAL_DEFAULTS
+    fun isProtected(context: Context, pkg: String, home: String? = homePackage(context)): Boolean =
+        pkg in CRITICAL ||
+            pkg == context.packageName ||
+            pkg == home ||
+            LAUNCHER_PATTERNS.any { pkg.contains(it, ignoreCase = true) }
 
-    fun isLikelyLauncher(pkg: String): Boolean =
-        LAUNCHER_PATTERNS.any { pkg.contains(it, ignoreCase = true) }
+    /** The home screen in use, which may be a third-party launcher. */
+    fun homePackage(context: Context): String? = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
+    }.getOrNull()
 
-    /** Default protected set = critical defaults + anything that looks like a launcher. */
-    fun defaultProtectedSet(installedPackages: Collection<String>): Set<String> {
-        val result = LinkedHashSet<String>(CRITICAL_DEFAULTS)
-        installedPackages.forEach { pkg ->
-            if (isLikelyLauncher(pkg)) result.add(pkg)
-        }
-        return result
-    }
+    /** The keyboard in use. It may be frozen, but only after a clear warning. */
+    fun keyboardPackage(context: Context): String? = runCatching {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+    }.getOrNull()
 }

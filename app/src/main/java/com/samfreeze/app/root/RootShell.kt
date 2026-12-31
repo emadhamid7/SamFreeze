@@ -1,208 +1,121 @@
 package com.samfreeze.app.root
 
 import android.util.Log
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
-import java.io.DataOutputStream
-import java.io.InputStreamReader
+import java.io.OutputStream
 import java.util.UUID
 
 private const val TAG = "SamFreeze"
 
+/** Result of one root command. [output] holds stdout and stderr together. */
+data class RootResult(val success: Boolean, val exitCode: Int, val output: String)
+
 /**
- * Executes privileged commands through a single, persistent `su` shell process.
+ * Runs commands through one persistent `su` shell.
  *
- * Design notes:
- *  - Only ever runs commands this app itself constructs (see [Commands]).
- *    There is no generic "run arbitrary shell command" entry point exposed
- *    to callers outside this package.
- *  - Reuses one su process across calls (cheaper than spawning `su -c` per
- *    command) but falls back to a fresh process if the shell dies.
- *  - Every call runs off the calling thread's dispatcher expectations —
- *    callers must invoke this from a coroutine; internally we hop to IO.
- *  - Output is captured between unique sentinel markers so we can reliably
- *    tell where one command's output ends, even with multi-line stdout/stderr.
+ * - Only commands built in [Commands] are ever passed in.
+ * - Blocking reads happen on their own thread, so a timeout really is a
+ *   timeout even when `su` hangs waiting for a grant dialog.
+ * - Commands read from /dev/null, so none of them can swallow the lines that
+ *   follow it on the shell's own stdin.
  */
 class RootShell {
 
-    private var process: Process? = null
-    private var stdin: DataOutputStream? = null
-    private var stdoutReader: BufferedReader? = null
-    private var stderrReader: BufferedReader? = null
+    private class Session(val process: Process) {
+        val stdin: OutputStream = process.outputStream
+        val stdout: BufferedReader = process.inputStream.bufferedReader()
+
+        fun close() {
+            runCatching { stdin.close() }
+            runCatching { process.destroy() }
+        }
+    }
+
+    private sealed class Attempt {
+        class Done(val result: RootResult) : Attempt()
+        object TimedOut : Attempt()
+        object Died : Attempt()
+    }
+
     private val lock = Mutex()
+    private val readers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var session: Session? = null
 
-    @Volatile
-    private var rootAvailable: Boolean? = null
-
-    /** True/false cached result of the last root check, or null if never checked. */
-    fun cachedRootState(): Boolean? = rootAvailable
-
-    /** Clears the cached root state so the next check re-verifies from scratch. */
-    fun invalidateCache() {
-        rootAvailable = null
+    /** True when `su` hands out a uid 0 shell. Never throws. */
+    suspend fun checkRoot(timeoutMs: Long = 30_000): Boolean {
+        val result = execute(Commands.checkRootId(), timeoutMs)
+        return result.success && result.output.contains("uid=0")
     }
 
-    /**
-     * Verifies root access is available by running `id` through su and checking
-     * for `uid=0`. Never throws; always returns a result.
-     */
-    suspend fun checkRoot(timeoutMs: Long = 8000): Boolean {
-        val result = execute("id", timeoutMs = timeoutMs, forceNewShellOnFailure = true)
-        val ok = result.success && result.stdout.contains("uid=0")
-        rootAvailable = ok
-        return ok
-    }
-
-    /**
-     * Executes a single trusted, pre-built command string through su.
-     * Callers within this app must only ever pass commands built via
-     * [Commands] helpers — never raw user input.
-     */
-    suspend fun execute(
-        command: String,
-        timeoutMs: Long = 15000,
-        forceNewShellOnFailure: Boolean = false
-    ): RootResult = withContext(Dispatchers.IO) {
+    suspend fun execute(command: String, timeoutMs: Long = 15_000): RootResult = withContext(Dispatchers.IO) {
         lock.withLock {
-            val result = runInternal(command, timeoutMs)
-            if (result == null) {
-                // Shell died or timed out — restart once and retry.
-                closeInternal()
-                val retry = runInternal(command, timeoutMs)
-                retry ?: RootResult(
-                    success = false,
-                    exitCode = -1,
-                    stdout = "",
-                    stderr = "Root shell unavailable or timed out"
-                )
-            } else {
-                result
+            val reused = session != null
+            var attempt = attempt(command, timeoutMs)
+            // A shell left over from earlier may have been killed in the
+            // meantime. Retry once on a new one, but never after a timeout:
+            // the command may already have run.
+            if (attempt is Attempt.Died && reused) attempt = attempt(command, timeoutMs)
+            when (attempt) {
+                is Attempt.Done -> attempt.result
+                is Attempt.TimedOut -> RootResult(false, -1, "The command timed out")
+                is Attempt.Died -> RootResult(false, -1, "Root shell unavailable")
             }
         }
     }
 
-    private fun ensureProcess(): Boolean {
-        if (process != null && isAlive()) return true
-        return try {
-            val p = ProcessBuilder("su").redirectErrorStream(false).start()
-            process = p
-            stdin = DataOutputStream(p.outputStream)
-            stdoutReader = BufferedReader(InputStreamReader(p.inputStream))
-            stderrReader = BufferedReader(InputStreamReader(p.errorStream))
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to start su process: ${t.javaClass.simpleName}")
-            process = null
-            false
-        }
-    }
+    private suspend fun attempt(command: String, timeoutMs: Long): Attempt {
+        val shell = session ?: openSession() ?: return Attempt.Died
+        val marker = "SF_" + UUID.randomUUID().toString().replace("-", "")
 
-    private fun isAlive(): Boolean {
-        val p = process ?: return false
-        return try {
-            p.exitValue()
-            false // exited
-        } catch (e: IllegalThreadStateException) {
-            true // still running
-        }
-    }
+        val reading = readers.async {
+            runCatching {
+                shell.stdin.write("{\n$command\n} </dev/null\necho \"$marker \$?\"\n".toByteArray())
+                shell.stdin.flush()
 
-    private suspend fun runInternal(command: String, timeoutMs: Long): RootResult? {
-        if (!ensureProcess()) return null
-        val sin = stdin ?: return null
-        val sout = stdoutReader ?: return null
-        val serr = stderrReader ?: return null
-
-        val marker = "FM_${UUID.randomUUID().toString().replace("-", "")}"
-        val exitVar = "\$?"
-
-        return try {
-            val deferred = CompletableDeferred<RootResult>()
-
-            // Run command, then echo a sentinel with the exit code so we know
-            // exactly when this command's output has ended.
-            val fullCmd = buildString {
-                append(command)
-                append('\n')
-                append("echo ").append(marker).append(' ').append(exitVar).append('\n')
-                append("echo ").append(marker).append(" ERR_DONE 1>&2\n")
-            }
-
-            sin.write(fullCmd.toByteArray())
-            sin.flush()
-
-            withTimeoutOrNull(timeoutMs) {
-                val stdoutBuf = StringBuilder()
-                val stderrBuf = StringBuilder()
-                var exitCode = -1
-
-                // Read stdout until we hit the marker line.
-                while (true) {
-                    val line = sout.readLine() ?: break
-                    if (line.startsWith(marker)) {
-                        val parts = line.trim().split(" ")
-                        exitCode = parts.getOrNull(1)?.toIntOrNull() ?: -1
-                        break
-                    }
-                    if (stdoutBuf.isNotEmpty()) stdoutBuf.append('\n')
-                    stdoutBuf.append(line)
+                val output = StringBuilder()
+                var exitCode: Int? = null
+                while (exitCode == null) {
+                    val line = shell.stdout.readLine() ?: return@runCatching null
+                    val at = line.indexOf(marker)
+                    val text = if (at >= 0) line.substring(0, at) else line
+                    if (at < 0 || text.isNotEmpty()) output.append(text).append('\n')
+                    if (at >= 0) exitCode = line.substring(at + marker.length).trim().toIntOrNull() ?: -1
                 }
-
-                // stderr may or may not have content; drain non-blocking-ish by
-                // reading until its own marker (su interleaves reliably enough
-                // for our sequential command pattern since we always emit both
-                // markers after every command).
-                while (serr.ready()) {
-                    val line = serr.readLine() ?: break
-                    if (line.startsWith(marker)) break
-                    if (stderrBuf.isNotEmpty()) stderrBuf.append('\n')
-                    stderrBuf.append(line)
-                }
-
-                deferred.complete(
-                    RootResult(
-                        success = exitCode == 0,
-                        exitCode = exitCode,
-                        stdout = stdoutBuf.toString().trim(),
-                        stderr = stderrBuf.toString().trim()
-                    )
-                )
-                deferred.await()
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Root command failed: ${t.javaClass.simpleName}")
-            null
+                RootResult(exitCode == 0, exitCode, output.toString().trim())
+            }.getOrNull()
         }
+
+        // Boxed so that "timed out" and "shell died" stay distinguishable.
+        val outcome = withTimeoutOrNull(timeoutMs) { listOf(reading.await()) }
+        if (outcome == null) {
+            closeSession()
+            return Attempt.TimedOut
+        }
+        val result = outcome.first()
+        if (result == null) {
+            closeSession()
+            return Attempt.Died
+        }
+        return Attempt.Done(result)
     }
 
-    private fun closeInternal() {
-        try { stdin?.writeBytes("exit\n"); stdin?.flush() } catch (_: Throwable) {}
-        try { stdin?.close() } catch (_: Throwable) {}
-        try { stdoutReader?.close() } catch (_: Throwable) {}
-        try { stderrReader?.close() } catch (_: Throwable) {}
-        try { process?.destroy() } catch (_: Throwable) {}
-        process = null
-        stdin = null
-        stdoutReader = null
-        stderrReader = null
+    private fun openSession(): Session? = try {
+        Session(ProcessBuilder("su").redirectErrorStream(true).start()).also { session = it }
+    } catch (t: Throwable) {
+        Log.w(TAG, "Could not start su: ${t.javaClass.simpleName}")
+        null
     }
 
-    /** Call when the app is going away to release the su process cleanly. */
-    suspend fun close() = withContext(Dispatchers.IO) {
-        lock.withLock { closeInternal() }
-    }
-
-    companion object {
-        @Volatile private var instance: RootShell? = null
-
-        fun getInstance(): RootShell =
-            instance ?: synchronized(this) {
-                instance ?: RootShell().also { instance = it }
-            }
+    private fun closeSession() {
+        session?.close()
+        session = null
     }
 }

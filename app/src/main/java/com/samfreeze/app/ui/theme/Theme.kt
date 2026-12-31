@@ -1,102 +1,126 @@
 package com.samfreeze.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.view.WindowCompat
+import com.samfreeze.app.data.AppSettings
+import com.samfreeze.app.model.FreezeLevel
 
-// One UI–style palette. Deliberately NOT using Android 12+ dynamic
-// (wallpaper-derived) color — SamFreeze keeps a fixed Samsung-blue identity
-// regardless of the device's wallpaper.
-private val LightColors = lightColorScheme(
-    primary = OneUIBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE6FF),
-    onPrimaryContainer = Color(0xFF00214F),
-    secondary = OneUIBlue,
-    tertiary = FrozenBlue,
-    tertiaryContainer = Color(0xFFD7E4FF),
-    onTertiaryContainer = Color(0xFF00214F),
-    error = RedError,
-    background = SurfaceLight,
-    surface = RowLight,
-    surfaceVariant = Color(0xFFE4E4E9),
-    onSurfaceVariant = Color(0xFF55565C),
-    outline = Color(0xFF86878D)
+/** One UI's colour roles. */
+@Immutable
+data class OneUiColors(
+    val dark: Boolean,
+    val background: Color,
+    val card: Color,
+    /** Floating bars, toolbar buttons and popup menus. */
+    val floating: Color,
+    val dialog: Color,
+    val field: Color,
+    val primary: Color,
+    val text: Color,
+    val textSecondary: Color,
+    val divider: Color,
+    val switchOff: Color,
+    val danger: Color,
+    val press: Color
 )
 
-private val DarkColors = darkColorScheme(
-    primary = OneUIBlueDark,
-    onPrimary = Color(0xFF00214F),
-    primaryContainer = Color(0xFF17335E),
-    onPrimaryContainer = Color(0xFFDCE6FF),
-    secondary = OneUIBlueDark,
-    tertiary = FrozenBlueDark,
-    tertiaryContainer = Color(0xFF17335E),
-    onTertiaryContainer = Color(0xFFD7E4FF),
-    error = RedErrorDark,
-    background = SurfaceDark,
-    surface = RowDark,
-    surfaceVariant = Color(0xFF2C2C2E),
-    onSurfaceVariant = Color(0xFFB8B8BD),
-    outline = Color(0xFF7A7A7E)
+private val Light = OneUiColors(
+    dark = false,
+    background = Color(0xFFF1F1F3),
+    card = Color(0xFFFDFDFF),
+    floating = Color(0xFFFFFFFF),
+    dialog = Color(0xFFFCFCFF),
+    field = Color(0xFFE6E6EA),
+    primary = Color(0xFF387AFF),
+    text = Color(0xFF010102),
+    textSecondary = Color(0xFF76767C),
+    divider = Color(0x14000000),
+    switchOff = Color(0xFFB4B4BA),
+    danger = Color(0xFFDB3B26),
+    press = Color(0x12000000)
 )
 
-enum class AppTheme { SYSTEM, LIGHT, DARK }
+private val Dark = OneUiColors(
+    dark = true,
+    background = Color(0xFF010102),
+    card = Color(0xFF17171A),
+    floating = Color(0xFF26262A),
+    dialog = Color(0xFF252528),
+    field = Color(0xFF2C2C30),
+    primary = Color(0xFF5B93FF),
+    text = Color(0xFFFAFAFF),
+    textSecondary = Color(0xFF98989F),
+    divider = Color(0x1FFFFFFF),
+    switchOff = Color(0xFF646368),
+    danger = Color(0xFFFF6B55),
+    press = Color(0x1AFFFFFF)
+)
 
-/** Reads the persisted theme preference and maps it to [AppTheme], reactively. */
-@Composable
-fun rememberAppTheme(preferencesRepository: com.samfreeze.app.data.PreferencesRepository): AppTheme {
-    val themePref by preferencesRepository.theme.collectAsStateWithLifecycle(initialValue = "system")
-    return when (themePref) {
-        "light" -> AppTheme.LIGHT
-        "dark" -> AppTheme.DARK
-        else -> AppTheme.SYSTEM
-    }
+private val LocalColors = staticCompositionLocalOf { Light }
+
+object OneUi {
+    val colors: OneUiColors
+        @Composable @ReadOnlyComposable get() = LocalColors.current
+
+    /** Samsung's own font where the phone has it, the default font elsewhere. */
+    val font: FontFamily = FontFamily(
+        listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+            .map { Font(DeviceFontFamilyName("sec"), it) }
+    )
+}
+
+/** Green = safe to freeze, up to red = leave alone. */
+fun riskColor(level: FreezeLevel): Color = when (level) {
+    FreezeLevel.RECOMMENDED -> Color(0xFF3DBE5B)
+    FreezeLevel.ADVANCED -> Color(0xFFF2B51D)
+    FreezeLevel.EXPERT -> Color(0xFFFF8126)
+    FreezeLevel.UNSAFE -> Color(0xFFF0433A)
 }
 
 @Composable
-fun SamFreezeTheme(
-    appTheme: AppTheme = AppTheme.SYSTEM,
-    content: @Composable () -> Unit
-) {
-    val systemDark = isSystemInDarkTheme()
-    val useDark = when (appTheme) {
-        AppTheme.SYSTEM -> systemDark
-        AppTheme.LIGHT -> false
-        AppTheme.DARK -> true
+fun isDarkTheme(theme: String): Boolean = when (theme) {
+    "light" -> false
+    "dark" -> true
+    else -> isSystemInDarkTheme()
+}
+
+@Composable
+fun SamFreezeTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    val dark = isDarkTheme(settings.theme)
+    var colors = if (dark) Dark else Light
+    if (settings.usePalette && Build.VERSION.SDK_INT >= 31) {
+        val accent = if (dark) android.R.color.system_accent1_300 else android.R.color.system_accent1_600
+        colors = colors.copy(primary = Color(LocalContext.current.getColor(accent)))
     }
 
-    val colorScheme = if (useDark) DarkColors else LightColors
-
-    // Edge-to-edge: without this, status/nav bar icons stay white in light
-    // theme and vanish against the light background.
+    // Dark icons in the status and navigation bars on a light screen.
     val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            var ctx: Context = view.context
-            while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
-            (ctx as? Activity)?.window?.let { window ->
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !useDark
-                controller.isAppearanceLightNavigationBars = !useDark
-            }
+    SideEffect {
+        var context: Context? = view.context
+        while (context is ContextWrapper && context !is Activity) context = context.baseContext
+        val window = (context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalColors provides colors, content = content)
 }

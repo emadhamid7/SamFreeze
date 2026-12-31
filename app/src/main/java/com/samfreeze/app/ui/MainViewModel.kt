@@ -1,384 +1,465 @@
 package com.samfreeze.app.ui
 
+import android.app.ActivityManager
+import android.os.Environment
+import android.os.StatFs
+import android.widget.Toast
+import androidx.annotation.PluralsRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.samfreeze.app.data.PackageRepository
-import com.samfreeze.app.data.PreferencesRepository
-import com.samfreeze.app.data.StatsRepository
-import com.samfreeze.app.data.UadListRepository
-import com.samfreeze.app.model.AppFilter
+import com.samfreeze.app.R
+import com.samfreeze.app.SamFreezeApp
+import com.samfreeze.app.data.AppSettings
+import com.samfreeze.app.data.Backup
+import com.samfreeze.app.data.PackageRepository.OpResult
 import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.AppState
+import com.samfreeze.app.model.AppStorage
 import com.samfreeze.app.model.FreezeLevel
-import com.samfreeze.app.model.SortOrder
-import com.samfreeze.app.root.RootShell
+import com.samfreeze.app.model.HistoryAction
+import com.samfreeze.app.model.HistoryEntry
+import com.samfreeze.app.model.Mode
+import com.samfreeze.app.model.UadPackageInfo
+import com.samfreeze.app.util.ProtectedPackages
+import com.samfreeze.app.work.Automation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RootState { CHECKING, AVAILABLE, UNAVAILABLE }
 
-data class FreezeOutcome(
-    val packageName: String,
-    val label: String,
-    val success: Boolean,
-    val message: String? = null
-)
+data class Progress(val current: Int, val total: Int, val label: String)
 
-data class BatchProgress(val current: Int, val total: Int, val label: String)
+/** Apps an action did not work on, with the reason the system gave. */
+data class Failures(val succeeded: Int, val failed: List<Pair<String, String>>)
 
-data class MainUiState(
-    val rootState: RootState = RootState.CHECKING,
+data class DeviceStats(val ramUsed: Long, val ramTotal: Long, val storageUsed: Long, val storageTotal: Long)
+
+data class UiState(
+    /** False until the settings are in, so the app never flashes the wrong theme. */
+    val settingsLoaded: Boolean = false,
+    val root: RootState = RootState.CHECKING,
+    val loading: Boolean = true,
     val apps: List<AppInfo> = emptyList(),
-    val visibleApps: List<AppInfo> = emptyList(),
-    val isLoading: Boolean = true,
-    val query: String = "",
-    val filter: AppFilter = AppFilter.USER,
-    val sortOrder: SortOrder = SortOrder.NAME_ASC,
-    val selectionMode: Boolean = false,
-    val selectedPackages: Set<String> = emptySet(),
-    val lastError: FreezeOutcome? = null,
-    val batchProgress: BatchProgress? = null,
-    val batchResult: Pair<Int, Int>? = null // successCount, failCount
-)
+    /** Packages with a change under way. Their switch already shows the new position. */
+    val busy: Set<String> = emptySet(),
+    val settings: AppSettings = AppSettings(),
+    val quickStop: Set<String> = emptySet(),
+    val modes: List<Mode> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val storage: Map<String, AppStorage> = emptyMap(),
+    /** Null until it has been read. */
+    val lastUsed: Map<String, Long>? = null,
+    val usageLoading: Boolean = false,
+    val uninstalled: List<AppInfo>? = null,
+    val device: DeviceStats? = null,
+    val listSize: Int = 0,
+    val listUpdating: Boolean = false,
+    val progress: Progress? = null,
+    val failures: Failures? = null
+) {
+    val frozenCount: Int get() = apps.count { it.isFrozen }
+    val runningCount: Int get() = apps.count { it.isRunning && !it.isFrozen }
 
-class MainViewModel(
-    private val packageRepository: PackageRepository,
-    private val preferencesRepository: PreferencesRepository,
-    private val rootShell: RootShell,
-    private val statsRepository: StatsRepository = StatsRepository(rootShell),
-    private val uadListRepository: UadListRepository? = null
-) : ViewModel() {
+    fun app(packageName: String): AppInfo? = apps.firstOrNull { it.packageName == packageName }
 
-    private val _state = MutableStateFlow(MainUiState())
-    val state: StateFlow<MainUiState> = _state.asStateFlow()
+    /** Whether the switch for this app should show as on. */
+    fun showsFrozen(app: AppInfo): Boolean = if (app.packageName in busy) !app.isFrozen else app.isFrozen
+}
+
+/** Shared by every screen, so a change made on one is already there on the next. */
+class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : ViewModel() {
+
+    private val packages = app.packages
+    private val prefs = app.preferences
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var refreshJob: Job? = null
+    private var usageGranted = false
 
     init {
-        checkRoot()
-        observeFavorites()
+        if (start) {
+            app.prepareDebloatList()
+            observe()
+            checkRoot()
+        }
     }
 
-    private fun observeFavorites() {
+    private fun observe() {
+        viewModelScope.launch { prefs.settings.collect { v -> _state.update { it.copy(settings = v, settingsLoaded = true) } } }
+        viewModelScope.launch { prefs.quickStopList.collect { v -> _state.update { it.copy(quickStop = v) } } }
+        viewModelScope.launch { prefs.modes.collect { v -> _state.update { it.copy(modes = v) } } }
+        viewModelScope.launch { prefs.history.collect { v -> _state.update { it.copy(history = v) } } }
         viewModelScope.launch {
-            preferencesRepository.favorites.collect { favorites ->
-                val newState = _state.value.copy(
-                    apps = _state.value.apps.map { app -> app.copy(isFavorite = app.packageName in favorites) }
-                )
-                _state.value = newState.copy(visibleApps = applyFilters(newState))
+            prefs.favorites.collect { favorites ->
+                _state.update { s -> s.copy(apps = s.apps.map { it.copy(isFavorite = it.packageName in favorites) }) }
+            }
+        }
+        viewModelScope.launch {
+            app.uadList.entries.collect { list ->
+                _state.update { s -> s.copy(listSize = list.size, apps = s.apps.withDebloatInfo(list)) }
             }
         }
     }
+
+    private fun List<AppInfo>.withDebloatInfo(list: Map<String, UadPackageInfo>) =
+        map { it.copy(uadInfo = list[it.packageName]) }
+
+    // ---- Loading ----
 
     fun checkRoot() {
-        _state.value = _state.value.copy(rootState = RootState.CHECKING)
+        _state.update { it.copy(root = RootState.CHECKING) }
         viewModelScope.launch {
-            val ok = rootShell.checkRoot()
-            _state.value = _state.value.copy(rootState = if (ok) RootState.AVAILABLE else RootState.UNAVAILABLE)
-            if (ok) loadApps()
+            val ok = app.rootShell.checkRoot()
+            _state.update { it.copy(root = if (ok) RootState.AVAILABLE else RootState.UNAVAILABLE) }
+            if (ok) refresh()
         }
     }
 
-    fun loadApps() {
+    /** Called when the app comes back to the front. */
+    fun onResume() {
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true)
-            val favorites = preferencesRepository.favorites.first()
+            if (!prefs.settings.first().refreshOnResume) return@launch
+            if (_state.value.root == RootState.AVAILABLE && !_state.value.loading) refresh()
+        }
+    }
 
-            val loaded = packageRepository.loadInstalledApps()
-            val running = try {
-                statsRepository.runningPackages()
-            } catch (t: Throwable) {
-                emptySet()
-            }
-
-            val enriched = loaded.map { app ->
-                app.copy(
-                    isFavorite = app.packageName in favorites,
-                    isRunning = app.packageName in running,
-                    uadInfo = uadListRepository?.infoFor(app.packageName)
+    /** Re-reads every app and its state. The list stays on screen while this runs. */
+    fun refresh(): Job {
+        refreshJob?.let { if (it.isActive) return it }
+        return viewModelScope.launch {
+            val apps = packages.loadInstalledApps()
+            val running = packages.runningPackages()
+            val favorites = prefs.favorites.first()
+            _state.update { s ->
+                s.copy(
+                    loading = false,
+                    apps = apps.map {
+                        it.copy(isFavorite = it.packageName in favorites, isRunning = it.packageName in running)
+                    }.withDebloatInfo(app.uadList.entries.value)
                 )
             }
-
-            val newState = _state.value.copy(apps = enriched, isLoading = false)
-            _state.value = newState.copy(visibleApps = applyFilters(newState))
-        }
+            refreshDeviceStats()
+        }.also { refreshJob = it }
     }
 
-    /** Re-queries actual state for all currently loaded apps (used on resume/pull-refresh). */
-    fun refresh() {
+    private suspend fun refreshRunning() {
+        val running = packages.runningPackages()
+        _state.update { s -> s.copy(apps = s.apps.map { it.copy(isRunning = it.packageName in running) }) }
+        refreshDeviceStats()
+    }
+
+    private suspend fun refreshDeviceStats() = withContext(Dispatchers.IO) {
+        val stats = runCatching {
+            val memory = ActivityManager.MemoryInfo()
+            app.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+            val data = StatFs(Environment.getDataDirectory().path)
+            DeviceStats(
+                ramUsed = memory.totalMem - memory.availMem,
+                ramTotal = memory.totalMem,
+                storageUsed = data.totalBytes - data.availableBytes,
+                storageTotal = data.totalBytes
+            )
+        }.getOrNull()
+        _state.update { it.copy(device = stats) }
+    }
+
+    private suspend fun ensureUsageAccess() {
+        if (usageGranted) return
+        packages.grantUsageAccess()
+        usageGranted = true
+    }
+
+    /** Reads last-used times, and with [sizes] also every app's size, which takes a few seconds. */
+    fun loadUsage(sizes: Boolean) {
+        if (_state.value.usageLoading || _state.value.root != RootState.AVAILABLE) return
+        _state.update { it.copy(usageLoading = true) }
         viewModelScope.launch {
-            val current = _state.value.apps
-            val updated = current.map { it.copy(state = packageRepository.resolveState(it.packageName)) }
-            val newState = _state.value.copy(apps = updated)
-            _state.value = newState.copy(visibleApps = applyFilters(newState))
-        }
-    }
-
-    /** Re-queries which packages currently have a running process — used by
-     *  Quick Stop's pull-to-refresh, since that's the one signal that goes
-     *  stale fastest (processes start/stop constantly in the background). */
-    suspend fun refreshRunning() {
-        val running = try {
-            statsRepository.runningPackages()
-        } catch (t: Throwable) {
-            return
-        }
-        val current = _state.value.apps
-        val updated = current.map { it.copy(isRunning = it.packageName in running) }
-        val newState = _state.value.copy(apps = updated)
-        _state.value = newState.copy(visibleApps = applyFilters(newState))
-    }
-
-    fun setQuery(query: String) {
-        val newState = _state.value.copy(query = query)
-        _state.value = newState.copy(visibleApps = applyFilters(newState))
-    }
-
-    fun setFilter(filter: AppFilter) {
-        val newState = _state.value.copy(filter = filter)
-        _state.value = newState.copy(visibleApps = applyFilters(newState))
-    }
-
-    fun setSortOrder(order: SortOrder) {
-        val newState = _state.value.copy(sortOrder = order)
-        _state.value = newState.copy(visibleApps = applyFilters(newState))
-    }
-
-    private fun applyFilters(s: MainUiState): List<AppInfo> {
-        var list = s.apps
-
-        list = when (s.filter) {
-            AppFilter.USER -> list.filter { !it.isSystemApp }
-            AppFilter.SYSTEM -> list.filter { it.isSystemApp }
-            AppFilter.ALL -> list
-            AppFilter.FROZEN -> list.filter { it.state == AppState.FROZEN }
-        }
-
-        if (s.query.isNotBlank()) {
-            val q = s.query.trim().lowercase()
-            list = list.filter {
-                it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            ensureUsageAccess()
+            val used = packages.lastUsedTimes()
+            _state.update { it.copy(lastUsed = used) }
+            if (sizes) {
+                val all = packages.storageOfAll(_state.value.apps.map { it.packageName })
+                _state.update { it.copy(storage = all) }
             }
+            _state.update { it.copy(usageLoading = false) }
         }
-
-        list = when (s.sortOrder) {
-            SortOrder.NAME_ASC -> list.sortedBy { it.label.lowercase() }
-            SortOrder.NAME_DESC -> list.sortedByDescending { it.label.lowercase() }
-            SortOrder.PACKAGE_ASC -> list.sortedBy { it.packageName }
-            SortOrder.PACKAGE_DESC -> list.sortedByDescending { it.packageName }
-        }
-
-        return list
     }
 
-    // ---- Single app freeze/unfreeze ----
-
-    fun toggleFreeze(app: AppInfo) {
+    fun loadStorage(packageName: String) {
         viewModelScope.launch {
-            val result = if (app.isFrozen) {
-                packageRepository.unfreeze(app.packageName)
-            } else {
-                packageRepository.freeze(app.packageName)
+            ensureUsageAccess()
+            packages.storageOf(packageName)?.let { found ->
+                _state.update { it.copy(storage = it.storage + (packageName to found)) }
             }
-            applySingleResult(app, result)
-        }
-    }
-
-    private fun applySingleResult(app: AppInfo, result: PackageRepository.OpResult) {
-        when (result) {
-            is PackageRepository.OpResult.Success -> {
-                val newState = _state.value.copy(
-                    apps = _state.value.apps.map {
-                        if (it.packageName == app.packageName) it.copy(state = result.newState) else it
-                    },
-                    lastError = null
-                )
-                _state.value = newState.copy(visibleApps = applyFilters(newState))
-            }
-            is PackageRepository.OpResult.Failure -> {
-                // Always re-sync actual state so the UI never shows a false status.
-                refresh()
-                _state.value = _state.value.copy(
-                    lastError = FreezeOutcome(
-                        packageName = app.packageName,
-                        label = app.label,
-                        success = false,
-                        message = result.message + (if (result.details.isNotBlank()) "\n\n${result.details}" else "")
-                    )
-                )
+            if (_state.value.lastUsed == null) {
+                val used = packages.lastUsedTimes()
+                _state.update { it.copy(lastUsed = used) }
             }
         }
     }
 
-    fun clearError() {
-        _state.value = _state.value.copy(lastError = null)
+    // ---- Freezing ----
+
+    private fun setAppState(packageName: String, state: AppState) = _state.update { s ->
+        s.copy(apps = s.apps.map {
+            if (it.packageName == packageName) {
+                it.copy(state = state, isRunning = it.isRunning && state != AppState.FROZEN)
+            } else it
+        })
     }
 
-    fun toggleFavorite(app: AppInfo) {
-        viewModelScope.launch { preferencesRepository.toggleFavorite(app.packageName) }
+    /** True when freezing this app deserves a warning even if confirmations are off. */
+    fun isRisky(target: AppInfo): Boolean =
+        target.uadInfo?.freezeLevel.let { it == FreezeLevel.EXPERT || it == FreezeLevel.UNSAFE } ||
+            target.packageName == ProtectedPackages.keyboardPackage(app)
+
+    fun setFrozen(target: AppInfo, freeze: Boolean, then: () -> Unit = {}) {
+        val pkg = target.packageName
+        if (pkg in _state.value.busy || target.isFrozen == freeze) return
+        _state.update { it.copy(busy = it.busy + pkg) }
+        viewModelScope.launch {
+            val result = if (freeze) packages.freeze(pkg) else packages.unfreeze(pkg)
+            setAppState(pkg, packages.resolveState(pkg))
+            _state.update { it.copy(busy = it.busy - pkg) }
+            when (result) {
+                is OpResult.Success -> {
+                    prefs.addHistory(if (freeze) HistoryAction.FREEZE else HistoryAction.UNFREEZE, listOf(pkg), target.label)
+                    then()
+                }
+                is OpResult.Failure ->
+                    _state.update { it.copy(failures = Failures(0, listOf(target.label to result.reason))) }
+            }
+        }
     }
 
-    // ---- Multi-select ----
-
-    fun setSelectionMode(enabled: Boolean) {
-        _state.value = _state.value.copy(
-            selectionMode = enabled,
-            selectedPackages = if (enabled) _state.value.selectedPackages else emptySet()
-        )
+    fun setFrozen(packageNames: Collection<String>, freeze: Boolean, label: String? = null) {
+        val wanted = packageNames.toSet()
+        val targets = _state.value.apps.filter { it.packageName in wanted && it.isFrozen != freeze }
+        batch(
+            targets = targets,
+            action = if (freeze) HistoryAction.FREEZE else HistoryAction.UNFREEZE,
+            label = label,
+            done = if (freeze) R.plurals.apps_frozen else R.plurals.apps_unfrozen
+        ) { target ->
+            val result = if (freeze) packages.freeze(target.packageName) else packages.unfreeze(target.packageName)
+            setAppState(target.packageName, packages.resolveState(target.packageName))
+            result
+        }
     }
 
-    /** Toggles one package's selection. Auto-exits selection mode once nothing is left selected. */
-    fun toggleSelected(packageName: String) {
-        val current = _state.value.selectedPackages
-        val updated = if (packageName in current) current - packageName else current + packageName
-        _state.value = _state.value.copy(
-            selectedPackages = updated,
-            selectionMode = updated.isNotEmpty()
-        )
-    }
-
-    fun clearSelection() {
-        _state.value = _state.value.copy(selectedPackages = emptySet(), selectionMode = false)
-    }
-
-    fun freezeSelected() = runBatch(freeze = true, targets = null)
-    fun unfreezeSelected() = runBatch(freeze = false, targets = null)
-
-    /** Force-stops whatever's currently multi-selected in the list — a one-off action, independent of the persisted Quick Stop list. */
-    fun forceStopSelected() = runForceStopBatch(_state.value.selectedPackages)
-
-    /** Force-stops an explicit package set — used by the Quick Stop List screen's "Force Stop List" button. */
-    fun forceStopSet(packages: Set<String>) = runForceStopBatch(packages)
-
-    /** Freezes every currently frozen app back to active — the panic-button "Unfreeze All". */
-    fun unfreezeAll() {
-        val targets = _state.value.apps.filter { it.state == AppState.FROZEN }.map { it.packageName }.toSet()
-        runBatch(freeze = false, targets = targets)
-    }
-
-    /** Installed apps that the bundled UAD-ng list tags with the given freeze level, sorted by label. */
-    fun appsForLevel(level: FreezeLevel): List<AppInfo> =
-        _state.value.apps.filter { it.uadInfo?.freezeLevel == level }.sortedBy { it.label.lowercase() }
+    fun unfreezeAll() = setFrozen(_state.value.apps.filter { it.isFrozen }.map { it.packageName }, freeze = false)
 
     /**
-     * Freezes or unfreezes a single package — used by the per-app toggle on
-     * the Freeze Levels screen. Deliberately silent: no progress/"Batch
-     * complete" dialogs for a one-app change; failures surface via lastError.
+     * Runs [operation] on each target behind the progress dialog. Afterwards it
+     * shows a short message, or the list of failures if there were any.
      */
-    fun setFrozen(packageName: String, freeze: Boolean) {
-        val app = _state.value.apps.firstOrNull { it.packageName == packageName } ?: return
-        if (packageRepository.isHidden(packageName)) return
+    private fun batch(
+        targets: List<AppInfo>,
+        action: HistoryAction,
+        label: String?,
+        @PluralsRes done: Int,
+        operation: suspend (AppInfo) -> OpResult
+    ) {
+        if (_state.value.progress != null) return
+        if (targets.isEmpty()) {
+            toast(app.getString(R.string.nothing_to_do))
+            return
+        }
         viewModelScope.launch {
-            val result = if (freeze) packageRepository.freeze(packageName) else packageRepository.unfreeze(packageName)
-            applySingleResult(app, result)
+            val ok = mutableListOf<AppInfo>()
+            val failed = mutableListOf<Pair<String, String>>()
+            targets.forEachIndexed { index, target ->
+                _state.update { it.copy(progress = Progress(index + 1, targets.size, target.label)) }
+                when (val result = operation(target)) {
+                    is OpResult.Success -> ok += target
+                    is OpResult.Failure -> failed += target.label to result.reason
+                }
+            }
+            prefs.addHistory(action, ok.map { it.packageName }, label ?: describe(ok))
+            _state.update { it.copy(progress = null, failures = if (failed.isEmpty()) null else Failures(ok.size, failed)) }
+            if (failed.isEmpty()) toast(app.resources.getQuantityString(done, ok.size, ok.size))
         }
     }
 
-    /** Freezes an explicit package set (used by backup restore). */
-    fun freezeSet(packages: Set<String>) = runBatch(freeze = true, targets = packages)
+    private fun describe(apps: List<AppInfo>): String = when {
+        apps.isEmpty() -> ""
+        apps.size == 1 -> apps[0].label
+        else -> app.getString(R.string.name_and_n_more, apps[0].label, apps.size - 1)
+    }
 
-    private fun runBatch(freeze: Boolean, targets: Set<String>?) {
-        val installed = _state.value.apps.associateBy { it.packageName }
-        val candidatePackages = targets ?: _state.value.selectedPackages
-        val ops = candidatePackages
-            .mapNotNull { installed[it] }
-            .filter { !packageRepository.isHidden(it.packageName) }
-            .filter { if (freeze) it.state != AppState.FROZEN else it.state == AppState.FROZEN }
+    fun clearFailures() = _state.update { it.copy(failures = null) }
 
-        if (ops.isEmpty()) {
-            _state.value = _state.value.copy(
-                selectionMode = false,
-                selectedPackages = emptySet(),
-                batchResult = 0 to 0
-            )
-            return
-        }
+    // ---- Other actions ----
 
+    fun forceStop(packageNames: Collection<String>, label: String? = null) {
         viewModelScope.launch {
-            var success = 0
-            var failed = 0
-            ops.forEachIndexed { index, app ->
-                _state.value = _state.value.copy(
-                    batchProgress = BatchProgress(index + 1, ops.size, app.label)
-                )
-                val result = if (freeze) packageRepository.freeze(app.packageName)
-                             else packageRepository.unfreeze(app.packageName)
+            val stopped = packages.forceStop(packageNames)
+            if (stopped.isEmpty()) {
+                toast(app.getString(R.string.could_not_stop))
+                return@launch
+            }
+            prefs.addHistory(
+                HistoryAction.FORCE_STOP, stopped,
+                label ?: describe(_state.value.apps.filter { it.packageName in stopped })
+            )
+            toast(app.resources.getQuantityString(R.plurals.apps_stopped, stopped.size, stopped.size))
+            refreshRunning()
+        }
+    }
 
-                when (result) {
-                    is PackageRepository.OpResult.Success -> {
-                        success++
-                        _state.value = _state.value.copy(
-                            apps = _state.value.apps.map {
-                                if (it.packageName == app.packageName) it.copy(state = result.newState) else it
-                            }
-                        )
+    fun uninstall(target: AppInfo, then: () -> Unit) {
+        viewModelScope.launch {
+            when (val result = packages.uninstallForUser(target.packageName)) {
+                is OpResult.Success -> {
+                    prefs.addHistory(HistoryAction.UNINSTALL, listOf(target.packageName), target.label)
+                    _state.update { s ->
+                        s.copy(apps = s.apps.filter { it.packageName != target.packageName }, uninstalled = null)
                     }
-                    is PackageRepository.OpResult.Failure -> failed++
+                    toast(app.getString(R.string.app_uninstalled, target.label))
+                    then()
                 }
+                is OpResult.Failure ->
+                    _state.update { it.copy(failures = Failures(0, listOf(target.label to result.reason))) }
             }
-            val finalState = _state.value.copy(
-                batchProgress = null,
-                batchResult = success to failed,
-                selectionMode = false,
-                selectedPackages = emptySet()
-            )
-            _state.value = finalState.copy(visibleApps = applyFilters(finalState))
         }
     }
 
-    fun clearBatchResult() {
-        _state.value = _state.value.copy(batchResult = null)
-    }
-
-    /**
-     * `am force-stop` for a set of packages, reusing the same progress/result
-     * UI as freeze/unfreeze batches. Doesn't require the app to be currently
-     * known-running — force-stopping an already-stopped app is a harmless
-     * no-op, and re-checking liveness here would just risk acting on stale
-     * data from whenever this screen's app list was last loaded.
-     */
-    private fun runForceStopBatch(packages: Set<String>) {
-        val installed = _state.value.apps.associateBy { it.packageName }
-        val ops = packages
-            .mapNotNull { installed[it] }
-            .filter { !packageRepository.isHidden(it.packageName) }
-
-        if (ops.isEmpty()) {
-            _state.value = _state.value.copy(
-                selectionMode = false,
-                selectedPackages = emptySet(),
-                batchResult = 0 to 0
-            )
-            return
-        }
-
+    fun loadUninstalled() {
         viewModelScope.launch {
-            var success = 0
-            var failed = 0
-            ops.forEachIndexed { index, app ->
-                _state.value = _state.value.copy(
-                    batchProgress = BatchProgress(index + 1, ops.size, app.label)
-                )
-                val ok = packageRepository.forceStop(app.packageName)
-                if (ok) {
-                    success++
-                    _state.value = _state.value.copy(
-                        apps = _state.value.apps.map {
-                            if (it.packageName == app.packageName) it.copy(isRunning = false) else it
-                        }
-                    )
-                } else {
-                    failed++
-                }
-            }
-            val finalState = _state.value.copy(
-                batchProgress = null,
-                batchResult = success to failed,
-                selectionMode = false,
-                selectedPackages = emptySet()
-            )
-            _state.value = finalState.copy(visibleApps = applyFilters(finalState))
+            val list = packages.loadUninstalledApps()
+            _state.update { it.copy(uninstalled = list) }
         }
+    }
+
+    fun restore(target: AppInfo) {
+        if (target.packageName in _state.value.busy) return
+        _state.update { it.copy(busy = it.busy + target.packageName) }
+        viewModelScope.launch {
+            val result = packages.restore(target.packageName)
+            _state.update { it.copy(busy = it.busy - target.packageName) }
+            when (result) {
+                is OpResult.Success -> {
+                    prefs.addHistory(HistoryAction.RESTORE, listOf(target.packageName), target.label)
+                    toast(app.getString(R.string.app_restored, target.label))
+                    loadUninstalled()
+                    refresh()
+                }
+                is OpResult.Failure ->
+                    _state.update { it.copy(failures = Failures(0, listOf(target.label to result.reason))) }
+            }
+        }
+    }
+
+    fun clearCache(target: AppInfo) {
+        viewModelScope.launch {
+            val ok = packages.clearCache(target.packageName)
+            toast(app.getString(if (ok) R.string.cache_cleared else R.string.cache_failed))
+            if (ok) loadStorage(target.packageName)
+        }
+    }
+
+    suspend fun cacheFootprint(): Long? = packages.cacheFootprint()
+
+    suspend fun clearAllCaches(): Long? {
+        val freed = packages.clearAllCaches()
+        if (freed != null) {
+            prefs.addHistory(HistoryAction.CLEAR_CACHE, listOf("*"), formatBytes(freed))
+            refreshDeviceStats()
+        }
+        return freed
+    }
+
+    suspend fun isBackgroundAllowed(packageName: String): Boolean = packages.isBackgroundAllowed(packageName)
+
+    suspend fun setBackgroundAllowed(packageName: String, allowed: Boolean): Boolean =
+        packages.setBackgroundAllowed(packageName, allowed)
+
+    fun launchIntent(packageName: String) = packages.launchIntent(packageName)
+
+    // ---- Lists, modes, history ----
+
+    fun toggleFavorite(packageName: String) = edit { prefs.toggleFavorite(packageName) }
+    fun toggleQuickStop(packageName: String) = edit { prefs.toggleQuickStop(packageName) }
+    fun clearQuickStop() = edit { prefs.clearQuickStop() }
+
+    fun addToQuickStop(packageNames: Set<String>) = edit {
+        prefs.addToQuickStop(packageNames)
+        toast(app.getString(R.string.added_to_quick_stop))
+    }
+
+    fun saveMode(mode: Mode) = edit { prefs.saveMode(mode) }
+    fun deleteMode(id: String) = edit { prefs.deleteMode(id) }
+    fun clearHistory() = edit { prefs.clearHistory() }
+
+    // ---- Settings ----
+
+    fun edit(block: suspend com.samfreeze.app.data.PreferencesRepository.() -> Unit) {
+        viewModelScope.launch { prefs.block() }
+    }
+
+    fun setAutoClearCache(minutes: Int) = edit {
+        setAutoClearCacheMinutes(minutes)
+        Automation.scheduleCacheClear(app, minutes)
+    }
+
+    fun setAutoQuickStop(minutes: Int) = edit {
+        setAutoQuickStopMinutes(minutes)
+        Automation.scheduleQuickStop(app, minutes)
+    }
+
+    fun updateDebloatList() {
+        if (_state.value.listUpdating) return
+        _state.update { it.copy(listUpdating = true) }
+        viewModelScope.launch {
+            val result = app.uadList.downloadLatest()
+            _state.update { it.copy(listUpdating = false) }
+            toast(
+                result.fold(
+                    onSuccess = { app.getString(R.string.list_updated, it) },
+                    onFailure = { app.getString(R.string.list_update_failed) }
+                )
+            )
+        }
+    }
+
+    // ---- Backup ----
+
+    suspend fun createBackup(): Backup = Backup(
+        frozen = _state.value.apps.filter { it.isFrozen }.map { it.packageName }.toSet(),
+        quickStop = prefs.quickStopList.first(),
+        favorites = prefs.favorites.first(),
+        modes = prefs.modes.first()
+    )
+
+    /** Adds the lists from [backup] to the current ones, then freezes what was frozen back then. */
+    suspend fun applyBackup(backup: Backup) {
+        val installed = _state.value.apps.mapTo(HashSet()) { it.packageName }
+        prefs.addToQuickStop(backup.quickStop.intersect(installed))
+        prefs.addFavorites(backup.favorites.intersect(installed))
+        backup.modes.forEach { prefs.saveMode(it) }
+        val toFreeze = _state.value.apps.filter { it.packageName in backup.frozen && !it.isFrozen }
+        if (toFreeze.isEmpty()) toast(app.getString(R.string.backup_restored))
+        else setFrozen(toFreeze.map { it.packageName }, freeze = true, label = app.getString(R.string.from_backup))
+    }
+
+    fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+}
+
+internal fun formatBytes(bytes: Long): String {
+    // Decimal units, the way Android's own storage screens count.
+    val mb = bytes / 1_000_000.0
+    return when {
+        bytes < 1_000_000 -> "%.0f KB".format(bytes / 1000.0)
+        mb < 1000 -> if (mb < 100) "%.1f MB".format(mb) else "%.0f MB".format(mb)
+        else -> "%.2f GB".format(mb / 1000)
     }
 }

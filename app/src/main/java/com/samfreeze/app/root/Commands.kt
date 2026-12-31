@@ -1,109 +1,69 @@
 package com.samfreeze.app.root
 
+import android.os.Process
 import com.samfreeze.app.util.PackageUtils
 
 /**
- * The ONLY place in the app that builds shell command strings.
- *
- * Every function here validates its package-name argument against
- * [PackageUtils.isValidPackageName] and throws [IllegalArgumentException]
- * if it doesn't match. There is deliberately no generic "run this string"
- * function — every command SamFreeze can ever issue is enumerated here.
+ * The only place that builds shell commands. Package names are validated
+ * before they go anywhere near a command string, and there is no generic
+ * "run this" entry point.
  */
 object Commands {
 
-    private fun requireValidPackage(pkg: String): String {
+    /** The Android user this copy of the app runs as (0 for the owner). */
+    val userId: Int get() = Process.myUid() / 100_000
+
+    private fun safe(pkg: String): String {
         require(PackageUtils.isValidPackageName(pkg)) { "Invalid package name: $pkg" }
         return pkg
     }
 
-    fun checkRootId(): String = "id"
+    fun checkRootId() = "id"
 
-    fun disableUser(pkg: String, userId: Int = 0): String {
-        val safe = requireValidPackage(pkg)
-        return "pm disable-user --user $userId $safe"
-    }
+    fun disable(pkg: String) = "pm disable-user --user $userId ${safe(pkg)}"
 
-    fun enable(pkg: String, userId: Int = 0): String {
-        val safe = requireValidPackage(pkg)
-        return "pm enable --user $userId $safe"
-    }
+    fun enable(pkg: String) = "pm enable --user $userId ${safe(pkg)}"
 
-    fun forceStop(pkg: String): String {
-        val safe = requireValidPackage(pkg)
-        return "am force-stop $safe"
-    }
+    fun forceStop(pkg: String) = "am force-stop --user $userId ${safe(pkg)}"
 
-    /** Soft uninstall for the current user only. Never touches /system or any partition. */
-    fun uninstallForUser(pkg: String, userId: Int = 0): String {
-        val safe = requireValidPackage(pkg)
-        return "pm uninstall --user $userId $safe"
-    }
+    /** One round trip for the whole list, which keeps the widget and tile quick. */
+    fun forceStopAll(pkgs: Collection<String>) = pkgs.joinToString("\n") { forceStop(it) }.ifEmpty { "true" }
 
-    /**
-     * Queries the actual enabled-state string reported by the package
-     * manager, used as a cross-check against the PackageManager API result.
-     */
-    fun getEnabledState(pkg: String, userId: Int = 0): String {
-        val safe = requireValidPackage(pkg)
-        return "pm get-application-enabled-setting --user $userId $safe"
-    }
+    fun uninstallForUser(pkg: String) = "pm uninstall --user $userId ${safe(pkg)}"
 
-    /** Lists currently running process names, one per line — used to flag "running" apps. */
-    fun listRunningProcesses(): String = "ps -A -o NAME"
+    fun installExisting(pkg: String) = "pm install-existing --user $userId ${safe(pkg)}"
 
-    /**
-     * Builds a single shell script that sums each package's data + code
-     * directory sizes (KB) in one su round trip, printing
-     * "<package> <sizeKb>" per line. All package names are validated first.
-     */
-    fun batchDataSizes(packages: List<String>): String {
-        val safe = packages.map { requireValidPackage(it) }
-        if (safe.isEmpty()) return "true"
-        val lines = safe.joinToString("\n") { pkg ->
-            "echo -n \"$pkg \"; du -sk /data/data/$pkg /data/app/*/$pkg*/*.apk 2>/dev/null | awk '{s+=\$1} END {print s+0}'"
-        }
-        return lines
-    }
+    fun listRunningProcesses() = "ps -A -o NAME"
 
-    /**
-     * Clears one app's cache directories — internal cache, code cache, and
-     * (critically) its external/sdcard cache dir, which is where most of
-     * an app's "Cache" size actually lives for anything media-heavy. Never
-     * touches its actual data or the APK.
-     */
-    fun clearAppCache(pkg: String): String {
-        val safe = requireValidPackage(pkg)
-        return "rm -rf /data/data/$safe/cache /data/data/$safe/code_cache " +
-            "/sdcard/Android/data/$safe/cache 2>/dev/null; true"
-    }
+    fun getBackgroundMode(pkg: String) = "cmd appops get --user $userId ${safe(pkg)} RUN_ANY_IN_BACKGROUND"
 
-    /**
-     * Clears cache directories for every installed app in one pass, plus a
-     * few safe, always-rebuildable system caches (PackageManager's parsed
-     * manifest cache, tombstone crash dumps, dropbox logs). Fixed command,
-     * no user input.
-     *
-     * Deliberately does NOT touch /data/dalvik-cache or app oat/ dirs —
-     * that's live ART-compiled code, not "cache" in the everyday sense;
-     * wiping it system-wide forces a full recompile of every app on next
-     * boot and can leave the device sluggish or unstable for a while. Also
-     * skips the /cache partition (backup/fota/lpm/recovery) since its
-     * layout is too OEM/device-specific to touch blindly and it isn't part
-     * of what Android's own per-app storage screen counts as "Cache".
-     */
-    fun clearAllCaches(): String =
-        "rm -rf /data/data/*/cache /data/data/*/code_cache /sdcard/Android/data/*/cache " +
-            "/data/system/package_cache/* /data/tombstones/* /data/system/dropbox/* 2>/dev/null; true"
+    fun setBackgroundAllowed(pkg: String, allowed: Boolean) =
+        "cmd appops set --user $userId ${safe(pkg)} RUN_ANY_IN_BACKGROUND ${if (allowed) "allow" else "ignore"}"
 
-    /**
-     * Sums the on-disk size (KB) of every path [clearAllCaches] is about to
-     * touch. Run once before and once after the clear so we can tell the
-     * user how much was actually freed, instead of a boolean that's true
-     * even when nothing changed.
-     */
-    fun cacheFootprintKb(): String =
-        "du -sck /data/data/*/cache /data/data/*/code_cache /sdcard/Android/data/*/cache " +
-            "/data/system/package_cache /data/tombstones /data/system/dropbox 2>/dev/null " +
-            "| tail -1 | awk '{print \$1}'"
+    /** Lets this app read storage sizes and last-used times without sending the user to Settings. */
+    fun grantUsageAccess(ownPackage: String) =
+        "cmd appops set --user $userId ${safe(ownPackage)} GET_USAGE_STATS allow"
+
+    // Only what is inside the cache folders is deleted, never the folders:
+    // they carry an owner, group and SELinux label that apps rely on.
+    private fun emptyDirs(vararg globs: String) =
+        "for d in ${globs.joinToString(" ")}; do [ -d \"\$d\" ] && find \"\$d\" -mindepth 1 -delete 2>/dev/null; done; true"
+
+    private fun appCacheDirs(pkgOrGlob: String) = arrayOf(
+        "/data/user/$userId/$pkgOrGlob/cache",
+        "/data/user/$userId/$pkgOrGlob/code_cache",
+        "/data/user_de/$userId/$pkgOrGlob/cache",
+        "/data/user_de/$userId/$pkgOrGlob/code_cache",
+        "/data/media/$userId/Android/data/$pkgOrGlob/cache"
+    )
+
+    private val systemLogDirs = arrayOf("/data/tombstones", "/data/system/dropbox")
+
+    fun clearAppCache(pkg: String) = emptyDirs(*appCacheDirs(safe(pkg)))
+
+    /** Every app's cache plus old crash logs. App data, logins and compiled code are left alone. */
+    fun clearAllCaches() = emptyDirs(*appCacheDirs("*"), *systemLogDirs)
+
+    /** One line per folder, each starting with its size in KB. */
+    fun cacheSizes() = "du -sk ${(appCacheDirs("*") + systemLogDirs).joinToString(" ")} 2>/dev/null; true"
 }

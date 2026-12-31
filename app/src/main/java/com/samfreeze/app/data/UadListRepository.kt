@@ -1,56 +1,48 @@
 package com.samfreeze.app.data
 
 import android.content.Context
-import com.samfreeze.app.model.FreezeLevel
 import com.samfreeze.app.model.UadPackageInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Loads the Universal Android Debloater Next Generation (UAD-NG) package
- * list, a community-maintained database of Android system and OEM
- * packages, each tagged with a safety rating for removal (Recommended,
- * Advanced, Expert, Unsafe) and a human-readable description of what the
- * package does.
+ * The Universal Android Debloater (UAD-NG) package list: what each system or
+ * OEM package does, and how safe it is to remove.
  *
  * Source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation
- * (resources/assets/uad_lists.json)
  *
- * On first run this app has a small bundled snapshot at assets/uad_lists.json
- * so the Freeze Levels screen and risk dots work immediately, offline. When
- * the device has internet, [downloadLatest] pulls the current full list from
- * GitHub and caches it in the app's private files directory, so future
- * launches use the complete, up to date debloat list instead of the bundled
- * snapshot. Nothing is auto-downloaded in the background; it only happens
- * when the user taps "Update debloat list" in Settings.
+ * A small copy ships with the app so everything works offline. The full list
+ * is downloaded once on first start, and after that only when the user asks.
  */
 class UadListRepository(private val context: Context) {
 
-    @Volatile
-    private var entries: Map<String, UadPackageInfo> = emptyMap()
+    private val _entries = MutableStateFlow<Map<String, UadPackageInfo>>(emptyMap())
 
-    @Volatile
-    private var loadedFromDownloadedCache: Boolean = false
+    /** Empty until [load] has run. */
+    val entries: StateFlow<Map<String, UadPackageInfo>> = _entries.asStateFlow()
 
-    init {
-        entries = loadBestAvailable()
+    /** Parses the best list on disk. Off the main thread: the full list is several megabytes. */
+    suspend fun load() = withContext(Dispatchers.IO) {
+        if (_entries.value.isEmpty()) _entries.value = loadBestAvailable()
     }
 
-    private fun cacheFile() = java.io.File(context.filesDir, CACHE_FILE_NAME)
+    private fun cacheFile() = File(context.filesDir, CACHE_FILE_NAME)
 
     private fun loadBestAvailable(): Map<String, UadPackageInfo> {
         val cache = cacheFile()
         if (cache.exists()) {
             val parsed = runCatching { parse(cache.readText()) }.getOrNull()
             if (parsed != null && parsed.isNotEmpty()) {
-                loadedFromDownloadedCache = true
                 return parsed
             }
         }
-        loadedFromDownloadedCache = false
         return runCatching {
             val text = context.assets.open(ASSET_NAME).bufferedReader().use { it.readText() }
             parse(text)
@@ -74,11 +66,7 @@ class UadListRepository(private val context: Context) {
         return out
     }
 
-    /**
-     * Downloads the current full uad_lists.json from GitHub, validates it,
-     * caches it to disk, and swaps it in as the active list. Returns the
-     * number of packages loaded on success.
-     */
+    /** Downloads the current full list and switches to it. Returns how many packages it has. */
     suspend fun downloadLatest(): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val connection = URL(REMOTE_URL).openConnection() as HttpURLConnection
@@ -100,26 +88,16 @@ class UadListRepository(private val context: Context) {
                 return@withContext Result.failure(Exception("Downloaded list was empty or invalid"))
             }
 
-            cacheFile().writeText(text)
-            entries = parsed
-            loadedFromDownloadedCache = true
+            // Written aside and renamed, so a kill halfway never leaves a broken list.
+            val temp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+            temp.writeText(text)
+            temp.renameTo(cacheFile())
+            _entries.value = parsed
             Result.success(parsed.size)
         } catch (t: Throwable) {
             Result.failure(t)
         }
     }
-
-    /** True once the full list has been downloaded at least once; false while still on the small bundled snapshot. */
-    val isFullListDownloaded: Boolean get() = loadedFromDownloadedCache
-
-    /** Total number of packages currently loaded, shown in Settings. */
-    val packageCount: Int get() = entries.size
-
-    fun infoFor(packageName: String): UadPackageInfo? = entries[packageName]
-
-    /** All known package names tagged with the given freeze/removal level. */
-    fun packagesForLevel(level: FreezeLevel): Set<String> =
-        entries.values.filter { it.freezeLevel == level }.mapTo(mutableSetOf()) { it.packageName }
 
     companion object {
         private const val ASSET_NAME = "uad_lists.json"

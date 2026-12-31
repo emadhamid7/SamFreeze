@@ -1,34 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_stop_background">
+    android:background="@drawable/widget_background"
+    android:contentDescription="@string/widget_description"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="4dp">
 
-    <LinearLayout
+    <ImageView
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/widget_circle"
+        android:importantForAccessibility="no"
+        android:padding="7dp"
+        android:src="@drawable/ic_widget_stop" />
+
+    <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <ImageView
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:src="@drawable/ic_widget_stop"
-            android:contentDescription="@string/widget_force_stop" />
-
-        <TextView
-            android:id="@+id/widget_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/widget_force_stop"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:maxLines="1" />
-
-    </LinearLayout>
-</FrameLayout>
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sec"
+        android:maxLines="1"
+        android:text="@string/quick_stop"
+        android:textColor="@color/widget_text"
+        android:textSize="11sp" />
+</LinearLayout>

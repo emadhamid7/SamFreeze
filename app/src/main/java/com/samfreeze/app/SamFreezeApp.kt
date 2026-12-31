@@ -3,7 +3,6 @@ package com.samfreeze.app
 import android.app.Application
 import com.samfreeze.app.data.PackageRepository
 import com.samfreeze.app.data.PreferencesRepository
-import com.samfreeze.app.data.StatsRepository
 import com.samfreeze.app.data.UadListRepository
 import com.samfreeze.app.root.RootShell
 import kotlinx.coroutines.CoroutineScope
@@ -12,39 +11,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Owns the single instance of each repository. */
 class SamFreezeApp : Application() {
 
-    lateinit var rootShell: RootShell
-        private set
-    lateinit var packageRepository: PackageRepository
-        private set
-    lateinit var preferencesRepository: PreferencesRepository
-        private set
-    lateinit var statsRepository: StatsRepository
-        private set
-    lateinit var uadListRepository: UadListRepository
-        private set
+    val rootShell by lazy { RootShell() }
+    val packages by lazy { PackageRepository(this, rootShell) }
+    val preferences by lazy { PreferencesRepository(this) }
+    val uadList by lazy { UadListRepository(this) }
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** For work that has to outlive the screen, widget or tile that started it. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    override fun onCreate() {
-        super.onCreate()
-        rootShell = RootShell.getInstance()
-        packageRepository = PackageRepository(applicationContext, rootShell)
-        preferencesRepository = PreferencesRepository(applicationContext)
-        statsRepository = StatsRepository(rootShell)
-        uadListRepository = UadListRepository(applicationContext)
-
-        // One-time, first-install-only download of the full UAD-NG debloat
-        // list. Only ever runs until it succeeds once — no periodic or
-        // background refreshing after that. Any further updates are
-        // strictly user-initiated from the Freeze Levels screen.
-        appScope.launch {
-            if (!preferencesRepository.uadAutoDownloadDone.first()) {
-                val result = uadListRepository.downloadLatest()
-                if (result.isSuccess) {
-                    preferencesRepository.setUadAutoDownloadDone(true)
-                }
+    /** Loads the debloat list, and fetches the full one the first time the app has a connection. */
+    fun prepareDebloatList() {
+        scope.launch {
+            uadList.load()
+            if (!preferences.uadAutoDownloadDone.first() && uadList.downloadLatest().isSuccess) {
+                preferences.setUadAutoDownloadDone()
             }
         }
     }
