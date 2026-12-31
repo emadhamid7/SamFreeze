@@ -37,6 +37,9 @@ class SwipeState<T> internal constructor(
         private set
     internal var offset by mutableStateOf(0f)
         private set
+    /** False while one group replaces another. Rows must not slide up and down on top of that. */
+    var settled by mutableStateOf(true)
+        private set
     private var shown = start
     private var width = 1f
     private var moving: Job? = null
@@ -56,10 +59,12 @@ class SwipeState<T> internal constructor(
                 val away = if (forward != rightToLeft) -width else width
                 animate(offset, away, animationSpec = tween(120)) { value, _ -> offset = value }
                 shown = to
+                settled = false
                 onChange(to)
                 offset = -away * 0.6f
             }
             animate(offset, 0f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)) { value, _ -> offset = value }
+            settled = true
         }
     }
 

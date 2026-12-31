@@ -1,8 +1,8 @@
 package com.samfreeze.app.ui.oneui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 
 private val ToolbarHeight = 60.dp
 private val ExpandedHeight = 136.dp
+private val HeaderActionHeight = 48.dp
 
 private val BarCorner = 22.dp
 
@@ -104,6 +105,8 @@ val FloatingBarSpace = 86.dp
 fun Screen(
     title: String,
     subtitle: String? = null,
+    /** A small button under the large title. */
+    headerAction: (@Composable () -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     expandable: Boolean = true,
@@ -123,9 +126,10 @@ fun Screen(
     val pull = rememberPullState(onRefresh)
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val headerHeight by animateDpAsState(if (expandable) ExpandedHeight else 0.dp, tween(240), label = "header")
+    val expanded = if (headerAction != null) ExpandedHeight + HeaderActionHeight else ExpandedHeight
+    val headerHeight by animateDpAsState(if (expandable) expanded else 0.dp, tween(240), label = "header")
     val density = LocalDensity.current
-    val headerPx = with(density) { ExpandedHeight.toPx() }
+    val headerPx = with(density) { expanded.toPx() }
     val toolbarPx = with(density) { ToolbarHeight.toPx() }
     val statusBarPx = with(density) { statusBar.toPx() }
     var actionsPx by remember { mutableStateOf(0) }
@@ -133,7 +137,7 @@ fun Screen(
     val restPx = if (docks) headerPx + toolbarPx else headerPx
 
     // 0 = large title showing, 1 = only the toolbar left.
-    val collapsed by remember(listState, expandable, titleOnScroll) {
+    val collapsed by remember(listState, expandable, titleOnScroll, headerPx) {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 1 || (!titleOnScroll && (!expandable || listState.firstVisibleItemIndex > 0))) 1f
             else if (titleOnScroll) (if (listState.firstVisibleItemIndex == 0) 0f else (listState.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f))
@@ -180,6 +184,10 @@ fun Screen(
                             subtitle, Modifier.padding(top = 4.dp),
                             size = 15.sp, color = colors.textSecondary, align = TextAlign.Center, maxLines = 2
                         )
+                    }
+                    if (headerAction != null) {
+                        Spacer(Modifier.height(14.dp))
+                        headerAction()
                     }
                 }
             }
@@ -251,8 +259,9 @@ fun Screen(
 }
 
 /** After switching tabs: back to the first row, with the tabs staying where they are. */
-suspend fun LazyListState.toFirstRow(density: Density, docked: Boolean = true) {
-    val rest = with(density) { (if (docked) ExpandedHeight + ToolbarHeight else ExpandedHeight).roundToPx() }
+suspend fun LazyListState.toFirstRow(density: Density, docked: Boolean = true, headerAction: Boolean = false) {
+    val extra = (if (docked) ToolbarHeight else 0.dp) + (if (headerAction) HeaderActionHeight else 0.dp)
+    val rest = with(density) { (ExpandedHeight + extra).roundToPx() }
     if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > rest) scrollToItem(0, rest)
 }
 
@@ -352,35 +361,44 @@ class BarItem(
 @Composable
 fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boolean = false) {
     val colors = OneUi.colors
-    Row(
+    val shape = RoundedCornerShape(BarCorner - 5.dp)
+    BoxWithConstraints(
         modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
             .widthIn(max = 420.dp)
             .fillMaxWidth()
             .floating(RoundedCornerShape(BarCorner), 14.dp)
             .padding(5.dp)
     ) {
-        items.forEach { item ->
-            val capsule by animateColorAsState(
-                if (item.selected) colors.text.copy(alpha = if (colors.dark) 0.14f else 0.075f) else Color.Transparent,
-                tween(200), label = "tab"
+        if (tabs) {
+            // One capsule that slides to the chosen tab.
+            val width = maxWidth / items.size
+            val index = items.indexOfFirst { it.selected }.coerceAtLeast(0)
+            val place by animateDpAsState(width * index.toFloat(), spring(dampingRatio = 0.8f, stiffness = 420f), label = "tab")
+            Box(
+                Modifier.offset(x = place).size(width, 54.dp).clip(shape)
+                    .background(colors.text.copy(alpha = if (colors.dark) 0.14f else 0.075f))
             )
-            val content = when {
-                item.danger -> colors.danger
-                tabs && !item.selected -> colors.textSecondary
-                else -> colors.text
-            }.let { if (item.enabled) it else it.copy(alpha = 0.35f) }
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(BarCorner - 5.dp)).background(capsule)
-                    .pressable(enabled = item.enabled, role = if (tabs) Role.Tab else Role.Button, haptic = if (tabs) Haptic.TICK else Haptic.TAP, onClick = item.onClick)
-                    .height(54.dp).padding(horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(item.icon, null, tint = content, size = 22.dp)
-                Text(
-                    item.label, Modifier.padding(top = 1.dp), size = 12.sp, color = content, maxLines = 1,
-                    weight = if (item.selected) FontWeight.Bold else FontWeight.SemiBold
-                )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            items.forEach { item ->
+                val content = when {
+                    item.danger -> colors.danger
+                    tabs && !item.selected -> colors.textSecondary
+                    else -> colors.text
+                }.let { if (item.enabled) it else it.copy(alpha = 0.35f) }
+                Column(
+                    Modifier.weight(1f).clip(shape)
+                        .pressable(enabled = item.enabled, role = if (tabs) Role.Tab else Role.Button, haptic = if (tabs) Haptic.TICK else Haptic.TAP, onClick = item.onClick)
+                        .height(54.dp).padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(item.icon, null, tint = content, size = 22.dp)
+                    Text(
+                        item.label, Modifier.padding(top = 1.dp), size = 12.sp, color = content, maxLines = 1,
+                        weight = if (item.selected) FontWeight.Bold else FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

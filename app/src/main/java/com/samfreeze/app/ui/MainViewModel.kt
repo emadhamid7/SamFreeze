@@ -25,6 +25,7 @@ import com.samfreeze.app.model.UadPackageInfo
 import com.samfreeze.app.modes.ModeScheduler
 import com.samfreeze.app.util.ProtectedPackages
 import com.samfreeze.app.work.Automation
+import com.samfreeze.app.work.FrozenWatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +70,10 @@ data class UiState(
     /** The mode behind the quick panel button. */
     val tileMode: String? = null,
     val history: List<HistoryEntry> = emptyList(),
+    /** Frozen here and never unfrozen here. */
+    val keepFrozen: Set<String> = emptySet(),
+    /** Which of those were found running at the last refresh. */
+    val foundActive: Set<String> = emptySet(),
     val storage: Map<String, AppStorage> = emptyMap(),
     /** Null until it has been read. */
     val lastUsed: Map<String, Long>? = null,
@@ -83,6 +88,11 @@ data class UiState(
 ) {
     val frozenCount: Int get() = apps.count { it.isFrozen }
     val runningCount: Int get() = apps.count { it.isRunning && !it.isFrozen }
+
+    /** Apps that were frozen here, but that something else switched on again. */
+    val cameBack: List<AppInfo>
+        get() = if (progress != null) emptyList()
+        else apps.filter { it.packageName in foundActive && it.packageName in keepFrozen && !it.isFrozen && it.packageName !in busy }
 
     fun app(packageName: String): AppInfo? = apps.firstOrNull { it.packageName == packageName }
 
@@ -107,6 +117,7 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
             app.prepareDebloatList()
             observe()
             checkRoot()
+            Automation.scheduleFrozenWatch(app)
         }
     }
 
@@ -114,6 +125,7 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         viewModelScope.launch { prefs.settings.collect { v -> _state.update { it.copy(settings = v, settingsLoaded = true) } } }
         viewModelScope.launch { prefs.quickStopList.collect { v -> _state.update { it.copy(quickStop = v) } } }
         viewModelScope.launch { prefs.modes.collect { v -> _state.update { it.copy(modes = v) } } }
+        viewModelScope.launch { prefs.keepFrozen.collect { v -> _state.update { it.copy(keepFrozen = v) } } }
         viewModelScope.launch { prefs.tileMode.collect { v -> _state.update { it.copy(tileMode = v) } } }
         viewModelScope.launch { app.changedOutside.collect { if (_state.value.root == RootState.AVAILABLE) refresh() } }
         viewModelScope.launch { prefs.history.collect { v -> _state.update { it.copy(history = v) } } }
@@ -156,9 +168,14 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         return viewModelScope.launch {
             val apps = packages.loadInstalledApps()
             val running = packages.runningPackages()
+            FrozenWatch.prepare(app)
+            val keep = prefs.keepFrozenNow().orEmpty()
             _state.update { s ->
                 s.copy(
                     loading = false,
+                    // Half way through a change, apps are briefly out of step with the list.
+                    foundActive = if (s.progress != null) emptySet()
+                    else apps.filter { !it.isFrozen && it.packageName in keep && it.packageName !in s.busy }.map { it.packageName }.toSet(),
                     apps = apps.map { it.copy(isRunning = it.packageName in running) }
                         .withDebloatInfo(app.uadList.entries.value)
                 )
@@ -438,6 +455,8 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         }
     }
 
+    /** These are fine as they are, so they are no longer brought up. */
+    fun leaveActive(packageNames: Set<String>) = edit { prefs.forgetFrozen(packageNames) }
     fun clearHistory() = edit { prefs.clearHistory() }
 
     // ---- Settings ----

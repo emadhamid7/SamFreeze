@@ -3,6 +3,7 @@ package com.samfreeze.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.samfreeze.app.R
 import com.samfreeze.app.data.Backup
 import com.samfreeze.app.ui.MainViewModel
@@ -64,6 +66,7 @@ import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.pressable
 import com.samfreeze.app.ui.theme.OneUi
 import com.samfreeze.app.ui.theme.isDarkTheme
+import com.samfreeze.app.work.Notifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +105,22 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     var showUpdate by remember { mutableStateOf(false) }
     var choosingStop by remember { mutableStateOf(false) }
     val haptics = LocalHaptics.current
+    // Android's own switch for this can be changed while the app is in the background.
+    var allowed by remember { mutableStateOf(Notifier.isAllowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = Notifier.isAllowed(context)
+        onPauseOrDispose { }
+    }
+    val askToNotify = rememberNotificationRequest()
+    val turnOnNotify = rememberNotificationRequest(onDenied = {
+        context.open(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        )
+    })
+    // Asked for when something that runs by itself is switched on.
+    fun automatic(on: Boolean) {
+        if (on && settings.notify) askToNotify()
+    }
     val requestFreeze = rememberFreezeManyRequest(state, vm)
     val fromBackup = stringResource(R.string.from_backup)
 
@@ -207,6 +226,16 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                     subtitleColor = OneUi.colors.primary, onClick = { choosingClean = true },
                     leading = { RowIcon(Icons.Broom, 0xFF14B8A6) }
                 )
+                Divider(RowIconInset)
+                SwitchRow(
+                    stringResource(R.string.notifications), settings.notify && allowed,
+                    { on ->
+                        vm.edit { setNotify(on) }
+                        if (on) turnOnNotify()
+                    },
+                    subtitle = stringResource(R.string.notifications_desc),
+                    leading = { RowIcon(Icons.Bell, 0xFFF2A007) }
+                )
             }
         }
         item(key = "backup") {
@@ -286,7 +315,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                 )
                 Divider(RowIconInset)
                 SwitchRow(
-                    stringResource(R.string.auto_update), settings.autoUpdate, { vm.setAutoUpdate(it) },
+                    stringResource(R.string.auto_update), settings.autoUpdate, { vm.setAutoUpdate(it); automatic(it) },
                     subtitle = stringResource(R.string.auto_update_desc),
                     leading = { RowIcon(Icons.Clock, 0xFF6C5CE7) }
                 )
@@ -314,11 +343,11 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
         else context.open(Intent(Intent.ACTION_VIEW, Uri.parse(release.apkUrl)))
     }
     if (choosingStop) IntervalDialog(
-        stringResource(R.string.auto_quick_stop), settings.autoQuickStopMinutes, { choosingStop = false }, vm::setAutoQuickStop
-    )
+        stringResource(R.string.auto_quick_stop), settings.autoQuickStopMinutes, { choosingStop = false }
+    ) { vm.setAutoQuickStop(it); automatic(it > 0) }
     if (choosingClean) IntervalDialog(
-        stringResource(R.string.auto_clean), settings.autoClearCacheMinutes, { choosingClean = false }, vm::setAutoClearCache
-    )
+        stringResource(R.string.auto_clean), settings.autoClearCacheMinutes, { choosingClean = false }
+    ) { vm.setAutoClearCache(it); automatic(it > 0) }
 }
 
 private val RowIconInset = RowPadding + 36.dp + 16.dp

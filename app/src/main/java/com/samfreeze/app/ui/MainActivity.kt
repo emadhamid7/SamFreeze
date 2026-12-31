@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
+    companion object {
         const val EXTRA_TAB = "tab"
     }
 }

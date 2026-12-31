@@ -27,13 +27,27 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.samfreeze.app.ui.theme.OneUi
 
-/** What a page's list looks like right now, for the bars that hover above it to blur. */
-class Backdrop {
-    internal var layer by mutableStateOf<GraphicsLayer?>(null)
-    internal var list by mutableStateOf<LazyListState?>(null)
-    internal var origin by mutableStateOf(Offset.Zero)
+/** A list as it looks right now. */
+internal class BackdropSource(val layer: GraphicsLayer, val list: LazyListState) {
+    var origin by mutableStateOf(Offset.Zero)
     /** Changes whenever the list was drawn anew. */
-    internal var drawn by mutableStateOf(0)
+    var drawn by mutableStateOf(0)
+}
+
+/** What the bars that hover above a page blur. [outer] belongs to bars that stay while pages inside change. */
+class Backdrop internal constructor(private val outer: Backdrop?) {
+    internal var source by mutableStateOf<BackdropSource?>(null)
+        private set
+
+    internal fun show(new: BackdropSource) {
+        source = new
+        outer?.show(new)
+    }
+
+    internal fun hide(old: BackdropSource) {
+        if (source === old) source = null
+        outer?.hide(old)
+    }
 }
 
 /** Null where Android can't blur (before 12), and in menus and dialogs, which stay solid. */
@@ -42,7 +56,8 @@ private val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 /** Every page has one of its own, so two pages sliding past each other don't mix. */
 @Composable
 fun BackdropHost(content: @Composable () -> Unit) {
-    val backdrop = remember { if (Build.VERSION.SDK_INT >= 31) Backdrop() else null }
+    val outer = LocalBackdrop.current
+    val backdrop = remember(outer) { if (Build.VERSION.SDK_INT >= 31) Backdrop(outer) else null }
     CompositionLocalProvider(LocalBackdrop provides backdrop, content = content)
 }
 
@@ -51,19 +66,19 @@ fun BackdropHost(content: @Composable () -> Unit) {
 internal fun Modifier.backdropSource(list: LazyListState): Modifier {
     val backdrop = LocalBackdrop.current ?: return this
     val layer = rememberGraphicsLayer()
-    DisposableEffect(backdrop, layer, list) {
-        backdrop.layer = layer
-        backdrop.list = list
-        onDispose { if (backdrop.layer === layer) backdrop.layer = null }
+    val source = remember(layer, list) { BackdropSource(layer, list) }
+    DisposableEffect(backdrop, source) {
+        backdrop.show(source)
+        onDispose { backdrop.hide(source) }
     }
     // A plain number: reading the state back while drawing would make it draw forever.
     val count = remember { IntArray(1) }
     return this
-        .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
+        .onGloballyPositioned { source.origin = it.positionInRoot() }
         .drawWithContent {
             layer.record { this@drawWithContent.drawContent() }
             drawLayer(layer)
-            backdrop.drawn = ++count[0]
+            source.drawn = ++count[0]
         }
 }
 
@@ -78,19 +93,20 @@ internal fun Modifier.frosted(color: Color): Modifier {
     return this
         .onGloballyPositioned { place = it.positionInRoot() }
         .drawBehind {
-            val source = backdrop.layer
-            // Read only to be drawn again when the list scrolls or changes.
-            val list = backdrop.list
-            val seen = backdrop.drawn + (list?.firstVisibleItemIndex ?: 0) + (list?.firstVisibleItemScrollOffset ?: 0)
-            if (source == null || seen < 0) {
+            val source = backdrop.source
+            if (source == null) {
                 drawRect(color)
                 return@drawBehind
             }
+            // Read only so that this is drawn again when the list scrolls or changes.
+            source.drawn
+            source.list.firstVisibleItemIndex
+            source.list.firstVisibleItemScrollOffset
             val radius = 22.dp.toPx()
             blur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
             blur.record {
                 drawRect(page)
-                translate(backdrop.origin.x - place.x, backdrop.origin.y - place.y) { drawLayer(source) }
+                translate(source.origin.x - place.x, source.origin.y - place.y) { drawLayer(source.layer) }
             }
             drawLayer(blur)
             drawRect(glass)

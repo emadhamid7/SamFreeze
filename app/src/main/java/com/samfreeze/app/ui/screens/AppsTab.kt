@@ -1,7 +1,10 @@
 package com.samfreeze.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
 import com.samfreeze.app.model.AppFilter
 import com.samfreeze.app.model.AppInfo
@@ -33,6 +38,7 @@ import com.samfreeze.app.ui.RootState
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.formatBytes
 import com.samfreeze.app.ui.oneui.BarItem
+import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.ChipAccent
 import com.samfreeze.app.ui.oneui.Chips
 import com.samfreeze.app.ui.oneui.ChoiceDialog
@@ -45,6 +51,7 @@ import com.samfreeze.app.ui.oneui.FloatingBarSpace
 import com.samfreeze.app.ui.oneui.FloatingButton
 import com.samfreeze.app.ui.oneui.GoToTop
 import com.samfreeze.app.ui.oneui.Hint
+import com.samfreeze.app.ui.oneui.IconBadge
 import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.MenuItem
@@ -54,8 +61,10 @@ import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SelectionToolbar
 import com.samfreeze.app.ui.oneui.Spinner
+import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.oneui.cardItems
+import com.samfreeze.app.ui.oneui.rememberSwipeState
 import com.samfreeze.app.ui.oneui.toFirstRow
 import com.samfreeze.app.ui.theme.OneUi
 import kotlinx.coroutines.launch
@@ -90,6 +99,8 @@ fun AppsTab(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var filter by rememberSaveable { mutableStateOf(AppFilter.USER) }
+    val swipe = rememberSwipeState(listOf(AppFilter.USER, AppFilter.SYSTEM, AppFilter.ALL, AppFilter.FROZEN), filter) { filter = it }
+    val refreeze = rememberFreezeManyRequest(state, vm)
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -167,6 +178,7 @@ fun AppsTab(
             ),
             listState = listState,
             expandable = !searching,
+            swipe = if (searching || state.loading) null else swipe,
             bottomSpace = FloatingBarSpace + 66.dp,
             onRefresh = if (state.root == RootState.AVAILABLE && !state.loading && !selecting && !searching) {
                 { vm.refresh().join() }
@@ -199,8 +211,8 @@ fun AppsTab(
                             AppFilter.ALL to stringResource(R.string.all),
                             AppFilter.FROZEN to stringResource(R.string.filter_frozen)
                         ),
-                        selected = filter,
-                        onSelect = { filter = it },
+                        selected = swipe.target,
+                        onSelect = swipe::go,
                         accent = { if (it == AppFilter.FROZEN) FrozenAccent else null }
                     )
                 }
@@ -219,19 +231,30 @@ fun AppsTab(
         ) {
             if (notReady(state, vm::checkRoot)) return@Screen
 
+            val cameBack = state.cameBack
+            if (cameBack.isNotEmpty() && !searching && !selecting) item(key = "came_back") {
+                CameBackCard(
+                    cameBack,
+                    onLeave = { vm.leaveActive(cameBack.map { it.packageName }.toSet()) },
+                    onFreeze = { refreeze(cameBack.map { it.packageName }, null) }
+                )
+            }
             if (visible.isEmpty()) {
                 item(key = "empty") {
                     when {
                         !query.isNullOrBlank() -> EmptyState(Icons.Search, stringResource(R.string.no_results))
                         filter == AppFilter.FROZEN -> EmptyState(
-                            Icons.Snowflake, stringResource(R.string.no_frozen_apps), stringResource(R.string.no_frozen_apps_body)
+                            Icons.Snowflake, stringResource(R.string.no_frozen_apps), stringResource(R.string.no_frozen_apps_body), swipe.content
                         )
-                        else -> EmptyState(Icons.Apps, stringResource(R.string.no_apps))
+                        else -> EmptyState(Icons.Apps, stringResource(R.string.no_apps), modifier = swipe.content)
                     }
                 }
                 return@Screen
             }
-            cardItems(visible, key = { it.packageName }, dividerInset = AppDividerInset) { app ->
+            cardItems(
+                visible, key = { it.packageName }, dividerInset = AppDividerInset,
+                modifier = swipe.content, slide = swipe.settled
+            ) { app ->
                 val frozen = state.showsFrozen(app)
                 AppRow(
                     app = app,
@@ -346,6 +369,31 @@ fun AppsTab(
                 stopSelecting()
                 open(Routes.newMode(chosen))
             })
+        }
+    }
+}
+
+/** Something else switched these on again. Shown above the list until it is dealt with either way. */
+@Composable
+private fun CameBackCard(apps: List<AppInfo>, onLeave: () -> Unit, onFreeze: () -> Unit) = Card(Modifier.padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Restore, Color(0xFFFF8126))
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(pluralStringResource(R.plurals.came_back_title, apps.size, apps.size), weight = FontWeight.SemiBold)
+                Text(
+                    if (apps.size == 1) apps[0].label else stringResource(R.string.name_and_n_more, apps[0].label, apps.size - 1),
+                    Modifier.padding(top = 1.dp), size = 14.sp, color = OneUi.colors.textSecondary, maxLines = 1
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.came_back_body), Modifier.padding(top = 12.dp, bottom = 14.dp),
+            size = 14.sp, color = OneUi.colors.textSecondary
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(stringResource(R.string.leave_active), onLeave, Modifier.weight(1f), quiet = true, small = true)
+            PillButton(stringResource(R.string.freeze_again), onFreeze, Modifier.weight(1f), small = true)
         }
     }
 }

@@ -22,6 +22,7 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 - Clean cache, now or on a schedule
 - Removed apps: bring back system apps you uninstalled
 - History of every change, with undo
+- An alert when an app you froze becomes active again, for example after a system update
 
 **Settings**
 - Light, dark or phone theme, with an optional wallpaper accent color

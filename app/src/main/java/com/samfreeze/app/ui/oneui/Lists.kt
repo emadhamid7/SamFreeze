@@ -65,22 +65,22 @@ private fun partShape(index: Int, count: Int): RoundedCornerShape {
 
 /**
  * Lazy rows that together look like one rounded card, so a list of 500 apps
- * is still one card without drawing all of it. Rows slide to their new place
- * when the list changes.
+ * is still one card without drawing all of it.
  */
 fun <T> LazyListScope.cardItems(
     items: List<T>,
     key: (T) -> Any,
     dividerInset: Dp = RowPadding,
-    /** Null for the usual card colour. */
-    color: Color? = null,
     modifier: Modifier = Modifier,
+    /** Whether rows slide to their new place when the list changes. */
+    slide: Boolean = true,
     row: @Composable (T) -> Unit
 ) {
     itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> "card" }) { index, item ->
         Column(
-            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(modifier)
-                .fillMaxWidth().clip(partShape(index, items.size)).background(color ?: OneUi.colors.card)
+            Modifier.animateItem(fadeInSpec = null, placementSpec = if (slide) spring(stiffness = 400f) else null, fadeOutSpec = null)
+                .then(modifier)
+                .fillMaxWidth().clip(partShape(index, items.size)).background(OneUi.colors.card)
                 .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == items.size - 1) 4.dp else 0.dp)
         ) {
             row(item)

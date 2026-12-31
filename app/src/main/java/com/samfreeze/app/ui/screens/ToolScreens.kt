@@ -126,17 +126,22 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
     LaunchedEffect(level) {
         if (shown != level) {
             shown = level
-            listState.toFirstRow(density, docked = false)
+            listState.toFirstRow(density, docked = false, headerAction = true)
         }
     }
 
-    val tint = riskTint(level)
     Screen(
         title = stringResource(R.string.debloat),
         subtitle = when {
             state.listUpdating -> stringResource(R.string.list_updating)
             state.listSize > 0 -> stringResource(R.string.list_size, state.listSize)
             else -> stringResource(R.string.debloat_desc)
+        },
+        headerAction = {
+            PillButton(
+                stringResource(R.string.update_list), vm::updateDebloatList,
+                quiet = true, small = true, busy = state.listUpdating, icon = Icons.Sync
+            )
         },
         onBack = onBack,
         listState = listState,
@@ -146,8 +151,6 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         },
         swipe = if (searching || state.loading) null else swipe,
         actions = {
-            if (state.listUpdating) Box(Modifier.size(44.dp), Alignment.Center) { Spinner(size = 20.dp) }
-            else ToolbarButton(Icons.Sync, stringResource(R.string.update_list), vm::updateDebloatList)
             ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" })
         },
         pinned = if (state.loading || searching) null else {
@@ -161,7 +164,7 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
     ) {
         if (notReady(state, vm::checkRoot)) return@Screen
         if (!searching) item(key = "about") {
-            Card(swipe.content.padding(top = 4.dp, bottom = 10.dp), color = riskTint(level, strong = true)) {
+            Card(swipe.content.padding(top = 4.dp, bottom = 10.dp), color = riskTint(level)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(riskFill(level)), Alignment.Center) {
                         Icon(if (level == FreezeLevel.RECOMMENDED) Icons.Care else Icons.Warning, null, tint = onRiskFill(level), size = 23.dp)
@@ -174,13 +177,12 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
             }
         }
         if (apps.isEmpty()) item(key = "empty") {
-            if (words.isEmpty()) EmptyState(Icons.Check, stringResource(R.string.no_apps_here))
+            if (words.isEmpty()) EmptyState(Icons.Check, stringResource(R.string.no_apps_here), modifier = swipe.content)
             else EmptyState(Icons.Search, stringResource(R.string.no_results))
         }
         else cardItems(
             apps, key = { it.packageName }, dividerInset = AppDividerInset,
-            // Search results come from every group, so they keep the plain colour.
-            color = if (words.isEmpty()) tint else null, modifier = swipe.content
+            modifier = swipe.content, slide = swipe.settled
         ) { app ->
             val frozen = state.showsFrozen(app)
             val openInfo = { open(Routes.details(app.packageName)) }

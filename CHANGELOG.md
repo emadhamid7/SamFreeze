@@ -1,14 +1,18 @@
 ## SamFreeze 3.2.0
 
 **Debloat**
-- Each group has its own color: green for Safe, yellow for Advanced, orange for Expert and red for Unsafe
-- The selected group now stands out clearly
+- Each group's tab has its own color: green for Safe, yellow for Advanced, orange for Expert and red for Unsafe
 - Swipe left or right to move between groups
-- Update the debloat list from the button at the top
+- The Update debloat list button is now at the top
+
+**Alerts**
+- See when an app you froze becomes active again, and freeze it again with one tap
+- Notifications when a scheduled task fails or SamFreeze updates itself
 
 **Design**
 - Frosted glass bars and buttons on Android 12 and newer
-- Smoother motion: springy switches, rows that react to your touch, and lists that slide into place
+- Swipe between the lists on Apps and Quick stop
+- Smoother motion: sliding tabs, springy switches, rows that react to your touch, and lists that slide into place
 - Icons in Settings
 
 **Settings**

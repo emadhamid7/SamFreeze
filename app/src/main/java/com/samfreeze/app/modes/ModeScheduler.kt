@@ -8,15 +8,17 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import com.samfreeze.app.SamFreezeApp
+import com.samfreeze.app.work.FrozenWatch
+import com.samfreeze.app.work.Notifier
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 /**
  * Keeps one alarm set for the next change that any mode's schedule makes.
@@ -37,7 +39,15 @@ object ModeScheduler {
             // After the clock was set back, or on the very first run, there is nothing to catch up on.
             if (since in 1 until now) for (mode in app.preferences.modesNow()) {
                 val event = mode.schedule?.latestDue(local(since), local(now)) ?: continue
-                if (ModeRunner.set(app, mode, event.freeze) == null) done = false
+                val outcome = ModeRunner.set(app, mode, event.freeze)
+                when {
+                    outcome == null -> {
+                        done = false
+                        Notifier.rootMissing(app, mode.name)
+                    }
+                    outcome.failed > 0 -> Notifier.modeFailed(app, mode.name, outcome.failed)
+                    outcome.changed > 0 -> Notifier.rootWorks(app)
+                }
             }
             // Without root the changes stay due, for the next time this runs.
             if (done) app.preferences.setModesCheckedAt(now)
@@ -88,6 +98,14 @@ class ModeAlarmReceiver : BroadcastReceiver() {
         val work = app.scope.launch {
             try {
                 ModeScheduler.sync(app)
+                when (intent.action) {
+                    Intent.ACTION_BOOT_COMPLETED -> FrozenWatch.check(app)
+                    Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                        val version = app.preferences.updatingTo()
+                        app.preferences.setUpdatingTo("")
+                        if (version.isNotEmpty() && version == app.updater.currentVersion) Notifier.updateInstalled(app, version)
+                    }
+                }
             } finally {
                 if (awake.isHeld) awake.release()
             }

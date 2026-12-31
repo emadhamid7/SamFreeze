@@ -46,12 +46,14 @@ import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.oneui.cardItems
+import com.samfreeze.app.ui.oneui.rememberSwipeState
 import com.samfreeze.app.ui.theme.OneUi
 
 @Composable
 fun QuickStopTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(AppFilter.RUNNING) }
+    val swipe = rememberSwipeState(listOf(AppFilter.RUNNING, AppFilter.SELECTED, AppFilter.USER, AppFilter.SYSTEM), filter) { filter = it }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     val searching = query != null
@@ -78,6 +80,7 @@ fun QuickStopTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
             subtitle = if (state.loading) null else stringResource(R.string.n_running, state.runningCount),
             listState = listState,
             expandable = !searching,
+            swipe = if (searching || state.loading) null else swipe,
             bottomSpace = FloatingBarSpace,
             onRefresh = if (state.root == RootState.AVAILABLE && !state.loading && !searching) {
                 { vm.refresh().join() }
@@ -135,14 +138,17 @@ fun QuickStopTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
                         AppFilter.USER to stringResource(R.string.filter_user),
                         AppFilter.SYSTEM to stringResource(R.string.filter_system)
                     ),
-                    selected = filter, onSelect = { filter = it }
+                    selected = swipe.target, onSelect = swipe::go
                 )
             }
             if (visible.isEmpty()) {
-                item(key = "empty") { EmptyState(Icons.Stop, stringResource(if (searching) R.string.no_results else R.string.no_apps)) }
+                item(key = "empty") { EmptyState(Icons.Stop, stringResource(if (searching) R.string.no_results else R.string.no_apps), modifier = swipe.content) }
                 return@Screen
             }
-            cardItems(visible, key = { it.packageName }, dividerInset = AppDividerInset) { app ->
+            cardItems(
+                visible, key = { it.packageName }, dividerInset = AppDividerInset,
+                modifier = swipe.content, slide = swipe.settled
+            ) { app ->
                 AppRow(
                     app = app,
                     subtitle = if (app.isRunning) stringResource(R.string.running) else stringResource(R.string.not_running),

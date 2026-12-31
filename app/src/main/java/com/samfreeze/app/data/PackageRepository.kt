@@ -96,6 +96,16 @@ class PackageRepository(private val context: Context, private val shell: RootShe
             .sortedBy { it.label.lowercase() }
     }
 
+    /** Apps switched off by hand, here or in the phone's Settings. */
+    suspend fun disabledByUser(): Set<String> = withContext(Dispatchers.Default) {
+        installedPackages(0).map { it.packageName }.filter {
+            runCatching { pm.getApplicationEnabledSetting(it) }.getOrNull() == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+        }.toSet()
+    }
+
+    fun labelOf(packageName: String): String =
+        runCatching { labelOf(pm.getApplicationInfo(packageName, 0)) }.getOrDefault(packageName)
+
     fun cachedIcon(packageName: String): Bitmap? = icons.get(packageName)
 
     suspend fun loadIcon(packageName: String): Bitmap? = icons.get(packageName) ?: withContext(Dispatchers.IO) {

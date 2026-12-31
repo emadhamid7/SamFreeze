@@ -153,11 +153,26 @@ private fun MainTabs(state: UiState, vm: MainViewModel, tab: Int, onTab: (Int) -
     var selecting by remember { mutableStateOf(false) }
     val tabs = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize()) {
-        tabs.SaveableStateProvider(tab) {
-            when (tab) {
-                TAB_QUICK_STOP -> QuickStopTab(state, vm, open)
-                TAB_CARE -> CareTab(state, vm, open)
-                else -> AppsTab(state, vm, open, onSelectionChange = { selecting = it })
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                // Tabs come in from the side they sit on.
+                val side = if (targetState > initialState) 1 else -1
+                val ease = tween<androidx.compose.ui.unit.IntOffset>(300, easing = FastOutSlowInEasing)
+                (slideInHorizontally(ease) { side * it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(ease) { -side * it / 3 } + fadeOut(tween(140)))
+            },
+            label = "tab",
+            modifier = Modifier.fillMaxSize()
+        ) { shown ->
+            BackdropHost {
+                tabs.SaveableStateProvider(shown) {
+                    when (shown) {
+                        TAB_QUICK_STOP -> QuickStopTab(state, vm, open)
+                        TAB_CARE -> CareTab(state, vm, open)
+                        else -> AppsTab(state, vm, open, onSelectionChange = { selecting = it })
+                    }
+                }
             }
         }
         // The Apps tab puts its own action bar here while selecting.

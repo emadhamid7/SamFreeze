@@ -105,12 +105,11 @@ fun riskFill(level: FreezeLevel): Color = when (level) {
 
 fun onRiskFill(level: FreezeLevel): Color = if (level == FreezeLevel.ADVANCED) Color(0xFF1B1400) else Color.White
 
-/** The card colour with a hint of the group's own. [strong] is for the card at the top of the group. */
+/** The card colour with a hint of the group's own. */
 @Composable
-fun riskTint(level: FreezeLevel, strong: Boolean = false): Color {
+fun riskTint(level: FreezeLevel): Color {
     val colors = OneUi.colors
-    val share = if (colors.dark) (if (strong) 0.19f else 0.11f) else (if (strong) 0.18f else 0.09f)
-    return riskColor(level).copy(alpha = share).compositeOver(colors.card)
+    return riskColor(level).copy(alpha = if (colors.dark) 0.19f else 0.18f).compositeOver(colors.card)
 }
 
 @Composable

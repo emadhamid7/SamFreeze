@@ -132,6 +132,7 @@ fun ModeEditScreen(id: String?, initial: Set<String>, state: UiState, vm: MainVi
     var days by rememberSaveable { mutableStateOf((existing?.schedule?.days ?: DayOfWeek.values().toSet()).map { it.value }) }
     var onTile by rememberSaveable { mutableStateOf(existing != null && state.tileMode == existing.id) }
     val context = LocalContext.current
+    val askToNotify = rememberNotificationRequest()
     val searching = query != null
     BackHandler(enabled = searching) { query = null }
 
@@ -170,7 +171,7 @@ fun ModeEditScreen(id: String?, initial: Set<String>, state: UiState, vm: MainVi
                 Field(name, { name = it }, stringResource(R.string.mode_name))
                 Card(Modifier.padding(top = 10.dp)) {
                     SwitchRow(
-                        stringResource(R.string.mode_schedule), scheduled, { scheduled = it },
+                        stringResource(R.string.mode_schedule), scheduled, { scheduled = it; if (it && state.settings.notify) askToNotify() },
                         subtitle = stringResource(R.string.mode_schedule_desc)
                     )
                     if (scheduled) {

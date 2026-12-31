@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Only for failed background tasks, own updates, and frozen apps that became active again. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- The app list has to show every installed app. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

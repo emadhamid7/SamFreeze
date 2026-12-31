@@ -106,6 +106,30 @@
         <item quantity="other">%d apps will be able to run again.</item>
     </plurals>
 
+    <plurals name="came_back_title">
+        <item quantity="one">%d frozen app is active again</item>
+        <item quantity="other">%d frozen apps are active again</item>
+    </plurals>
+    <string name="came_back_body">Something outside SamFreeze turned them back on, such as a system update.</string>
+    <string name="leave_active">Leave active</string>
+    <string name="freeze_again">Freeze again</string>
+
+    <!-- Notifications -->
+    <string name="notifications">Notifications</string>
+    <string name="notifications_desc">When a task fails, SamFreeze updates itself or a frozen app becomes active again</string>
+    <string name="channel_tasks">Background tasks</string>
+    <string name="channel_came_back">Frozen apps that became active</string>
+    <string name="notify_root_title">Root access isn\'t available</string>
+    <string name="notify_root_body">%1$s couldn\'t run. Allow SamFreeze in your root manager.</string>
+    <string name="notify_mode_title">%1$s didn\'t fully run</string>
+    <plurals name="notify_mode_body">
+        <item quantity="one">%d app couldn\'t be changed.</item>
+        <item quantity="other">%d apps couldn\'t be changed.</item>
+    </plurals>
+    <string name="notify_updated_title">SamFreeze was updated</string>
+    <string name="notify_update_failed_title">Couldn\'t update to version %1$s</string>
+    <string name="notify_update_failed_body">Open SamFreeze and update it from Settings.</string>
+
     <!-- Quick stop -->
     <string name="quick_stop_empty">Your list is empty</string>
     <string name="quick_stop_empty_body">Turn on the apps you want to stop with one tap.</string>
@@ -178,7 +202,7 @@
     <string name="level_unsafe">Unsafe</string>
     <string name="level_unsafe_desc">Core system apps. Freezing one can stop your phone from starting up.</string>
     <string name="list_size">%1$,d packages in the debloat list</string>
-    <string name="update_list">Update the debloat list</string>
+    <string name="update_list">Update debloat list</string>
     <string name="list_updating">Updating the debloat list…</string>
     <string name="list_updated">Debloat list updated. It now has %1$,d packages.</string>
     <string name="list_update_failed">Couldn\'t download the list. Check your connection and try again.</string>

@@ -190,7 +190,8 @@ fun PillButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     small: Boolean = false,
-    busy: Boolean = false
+    busy: Boolean = false,
+    icon: ImageVector? = null
 ) {
     val colors = OneUi.colors
     val fill = if (quiet) colors.field else colors.primary
@@ -212,6 +213,9 @@ fun PillButton(
     ) {
         if (busy) {
             Spinner(size = 16.dp, color = content)
+            Spacer(Modifier.width(8.dp))
+        } else if (icon != null) {
+            Icon(icon, null, tint = content, size = if (small) 16.dp else 20.dp)
             Spacer(Modifier.width(8.dp))
         }
         Text(text, size = if (small) 14.sp else 17.sp, weight = FontWeight.SemiBold, color = content, maxLines = 1)

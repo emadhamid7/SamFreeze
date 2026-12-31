@@ -35,7 +35,8 @@ data class AppSettings(
     /** 0 means off. */
     val autoClearCacheMinutes: Int = 0,
     val autoQuickStopMinutes: Int = 0,
-    val autoUpdate: Boolean = false
+    val autoUpdate: Boolean = false,
+    val notify: Boolean = true
 )
 
 /** Local settings, lists, modes and history. Nothing here ever leaves the phone. */
@@ -54,6 +55,10 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_CLEAR_CACHE = intPreferencesKey("auto_clear_cache_minutes")
         val AUTO_QUICK_STOP = intPreferencesKey("auto_quick_stop_minutes")
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
+        val NOTIFY = booleanPreferencesKey("notify")
+        val KEEP_FROZEN = stringSetPreferencesKey("keep_frozen")
+        val NOTIFIED = stringSetPreferencesKey("notified")
+        val UPDATING_TO = stringPreferencesKey("updating_to")
         val QUICK_STOP_LIST = stringSetPreferencesKey("quick_stop_list")
         val MODES = stringPreferencesKey("modes")
         val TILE_MODE = stringPreferencesKey("tile_mode")
@@ -81,7 +86,8 @@ class PreferencesRepository(private val context: Context) {
             sortOrder = SortOrder.values().firstOrNull { it.name == p[Keys.SORT_ORDER] } ?: SortOrder.NAME,
             autoClearCacheMinutes = p[Keys.AUTO_CLEAR_CACHE] ?: 0,
             autoQuickStopMinutes = p[Keys.AUTO_QUICK_STOP] ?: 0,
-            autoUpdate = p[Keys.AUTO_UPDATE] ?: false
+            autoUpdate = p[Keys.AUTO_UPDATE] ?: false,
+            notify = p[Keys.NOTIFY] ?: true
         )
     }
 
@@ -96,6 +102,7 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setSortOrder(value: SortOrder) = write(Keys.SORT_ORDER, value.name)
     suspend fun setAutoClearCacheMinutes(value: Int) = write(Keys.AUTO_CLEAR_CACHE, value)
     suspend fun setAutoUpdate(value: Boolean) = write(Keys.AUTO_UPDATE, value)
+    suspend fun setNotify(value: Boolean) = write(Keys.NOTIFY, value)
     suspend fun setAutoQuickStopMinutes(value: Int) = write(Keys.AUTO_QUICK_STOP, value)
 
     // ---- Lists ----
@@ -158,8 +165,38 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             val entries = (listOf(entry) + HistoryEntry.listFromJson(prefs[Keys.HISTORY])).take(HistoryEntry.MAX_ENTRIES)
             prefs[Keys.HISTORY] = JSONArray().apply { entries.forEach { put(it.toJson()) } }.toString()
+            // Every freeze and unfreeze passes through here, so this list can't miss one.
+            prefs[Keys.KEEP_FROZEN]?.let { keep ->
+                when (action) {
+                    HistoryAction.FREEZE -> prefs[Keys.KEEP_FROZEN] = keep + packages
+                    HistoryAction.UNFREEZE, HistoryAction.UNINSTALL -> prefs[Keys.KEEP_FROZEN] = keep - packages.toSet()
+                    else -> Unit
+                }
+            }
         }
     }
+
+    /** Apps that were frozen here and are meant to stay that way. */
+    val keepFrozen: Flow<Set<String>> = read { it[Keys.KEEP_FROZEN] ?: emptySet() }
+
+    /** Null until [startKeepFrozen]. */
+    suspend fun keepFrozenNow(): Set<String>? = context.dataStore.data.first()[Keys.KEEP_FROZEN]
+
+    suspend fun startKeepFrozen(packages: Set<String>) = write(Keys.KEEP_FROZEN, packages)
+
+    suspend fun forgetFrozen(packages: Set<String>) = change(Keys.KEEP_FROZEN) { it - packages }
+
+    // ---- Notifications ----
+
+    /** What was already told, so it isn't told again every day. */
+    suspend fun notifiedNow(): Set<String> = context.dataStore.data.first()[Keys.NOTIFIED] ?: emptySet()
+
+    suspend fun changeNotified(block: (Set<String>) -> Set<String>) = change(Keys.NOTIFIED, block)
+
+    /** The version an auto update is installing. Android ends the app before it can say that it worked. */
+    suspend fun updatingTo(): String = context.dataStore.data.first()[Keys.UPDATING_TO].orEmpty()
+
+    suspend fun setUpdatingTo(version: String) = write(Keys.UPDATING_TO, version)
 
     suspend fun clearHistory() = write(Keys.HISTORY, "[]")
 
