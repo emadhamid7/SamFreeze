@@ -25,7 +25,7 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 
 **Settings**
 - Light, dark or phone theme, with an optional wallpaper accent color
-- Touch vibration, the same as in One UI's own apps
+- Haptics, the same as in One UI's own apps
 - App updates from GitHub releases, by hand or automatically
 - Backup and restore of frozen apps, lists and modes
 

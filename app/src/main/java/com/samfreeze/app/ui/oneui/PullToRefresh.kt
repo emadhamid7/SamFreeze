@@ -56,14 +56,14 @@ class PullState internal constructor(
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         // Moving back up undoes the pull before the list itself scrolls.
-        if (refreshing || pulled <= 0f || available.y >= 0f || source != NestedScrollSource.Drag) return Offset.Zero
+        if (refreshing || pulled <= 0f || available.y >= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
         val used = maxOf(available.y, -pulled)
         pulled += used
         return Offset(0f, used)
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (refreshing || available.y <= 0f || source != NestedScrollSource.Drag || !canRefresh()) return Offset.Zero
+        if (refreshing || available.y <= 0f || source != NestedScrollSource.UserInput || !canRefresh()) return Offset.Zero
         settling?.cancel()
         val before = pulled
         // Gets heavier the further it is pulled.

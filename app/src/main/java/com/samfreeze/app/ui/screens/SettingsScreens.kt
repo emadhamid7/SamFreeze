@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,9 +50,12 @@ import com.samfreeze.app.ui.oneui.ChoiceDialog
 import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.Haptic
+import com.samfreeze.app.ui.oneui.IconBadge
+import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.LocalHaptics
 import com.samfreeze.app.ui.oneui.Radio
+import com.samfreeze.app.ui.oneui.RowPadding
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SectionTitle
 import com.samfreeze.app.ui.oneui.Spinner
@@ -132,48 +136,61 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                     ThemeChoice(false, !dark, stringResource(R.string.light), Modifier.weight(1f)) { vm.edit { setTheme("light") } }
                     ThemeChoice(true, dark, stringResource(R.string.dark), Modifier.weight(1f)) { vm.edit { setTheme("dark") } }
                 }
-                Divider()
-                SwitchRow(stringResource(R.string.match_phone_theme), settings.theme == "system", { on ->
-                    vm.edit { setTheme(if (on) "system" else if (dark) "dark" else "light") }
-                })
+                Divider(RowIconInset)
+                SwitchRow(
+                    stringResource(R.string.match_phone_theme), settings.theme == "system", { on ->
+                        vm.edit { setTheme(if (on) "system" else if (dark) "dark" else "light") }
+                    },
+                    leading = { RowIcon(Icons.Theme, 0xFF6C5CE7) }
+                )
                 if (Build.VERSION.SDK_INT >= 31) {
-                    Divider()
+                    Divider(RowIconInset)
                     SwitchRow(
                         stringResource(R.string.use_palette), settings.usePalette, { vm.edit { setUsePalette(it) } },
-                        subtitle = stringResource(R.string.use_palette_desc)
+                        subtitle = stringResource(R.string.use_palette_desc),
+                        leading = { RowIcon(Icons.Palette, 0xFFE84393) }
                     )
                 }
             }
         }
         item(key = "vibration") {
-            SectionTitle(stringResource(R.string.vibration))
+            SectionTitle(stringResource(R.string.touch))
             Card {
                 SwitchRow(
-                    stringResource(R.string.touch_vibration), settings.vibrate,
+                    stringResource(R.string.haptics), settings.vibrate,
                     { on ->
                         if (on) haptics.play(Haptic.SWITCH_ON, always = true)
                         vm.edit { setVibrate(on) }
                     },
-                    subtitle = stringResource(R.string.touch_vibration_desc)
+                    subtitle = stringResource(R.string.haptics_desc),
+                    leading = { RowIcon(Icons.Vibrate, 0xFFFF8126) }
                 )
             }
         }
         item(key = "list") {
             SectionTitle(stringResource(R.string.app_list))
             Card {
-                SwitchRow(stringResource(R.string.show_package_names), settings.showPackageNames, { vm.edit { setShowPackageNames(it) } })
-                Divider()
+                SwitchRow(
+                    stringResource(R.string.show_package_names), settings.showPackageNames, { vm.edit { setShowPackageNames(it) } },
+                    leading = { RowIcon(Icons.Tag, 0xFF387AFF) }
+                )
+                Divider(RowIconInset)
                 SwitchRow(
                     stringResource(R.string.show_risk_dots), settings.showRiskDots, { vm.edit { setShowRiskDots(it) } },
-                    subtitle = stringResource(R.string.show_risk_dots_desc)
+                    subtitle = stringResource(R.string.show_risk_dots_desc),
+                    leading = { RowIcon(Icons.Care, 0xFF3DBE5B) }
                 )
-                Divider()
+                Divider(RowIconInset)
                 SwitchRow(
                     stringResource(R.string.confirm_before_freeze), settings.confirmBeforeFreeze, { vm.edit { setConfirmBeforeFreeze(it) } },
-                    subtitle = stringResource(R.string.confirm_before_freeze_desc)
+                    subtitle = stringResource(R.string.confirm_before_freeze_desc),
+                    leading = { RowIcon(Icons.Question, 0xFFF2A007) }
                 )
-                Divider()
-                SwitchRow(stringResource(R.string.refresh_on_resume), settings.refreshOnResume, { vm.edit { setRefreshOnResume(it) } })
+                Divider(RowIconInset)
+                SwitchRow(
+                    stringResource(R.string.refresh_on_resume), settings.refreshOnResume, { vm.edit { setRefreshOnResume(it) } },
+                    leading = { RowIcon(Icons.Sync, 0xFF14B8A6) }
+                )
             }
         }
         item(key = "automation") {
@@ -181,12 +198,14 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             Card {
                 ListRow(
                     stringResource(R.string.auto_quick_stop), subtitle = intervalName(settings.autoQuickStopMinutes),
-                    subtitleColor = OneUi.colors.primary, onClick = { choosingStop = true }
+                    subtitleColor = OneUi.colors.primary, onClick = { choosingStop = true },
+                    leading = { RowIcon(Icons.Stop, 0xFFDB3B26) }
                 )
-                Divider()
+                Divider(RowIconInset)
                 ListRow(
                     stringResource(R.string.auto_clean), subtitle = intervalName(settings.autoClearCacheMinutes),
-                    subtitleColor = OneUi.colors.primary, onClick = { choosingClean = true }
+                    subtitleColor = OneUi.colors.primary, onClick = { choosingClean = true },
+                    leading = { RowIcon(Icons.Broom, 0xFF14B8A6) }
                 )
             }
         }
@@ -195,12 +214,14 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             Card {
                 ListRow(
                     stringResource(R.string.backup_export), subtitle = stringResource(R.string.backup_export_desc),
-                    enabled = ready, onClick = { export.launch("samfreeze-backup.json") }
+                    enabled = ready, onClick = { export.launch("samfreeze-backup.json") },
+                    leading = { RowIcon(Icons.Upload, 0xFF387AFF) }
                 )
-                Divider()
+                Divider(RowIconInset)
                 ListRow(
                     stringResource(R.string.backup_import), subtitle = stringResource(R.string.backup_import_desc),
-                    enabled = ready, onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                    enabled = ready, onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    leading = { RowIcon(Icons.Restore, 0xFF3DBE5B) }
                 )
             }
         }
@@ -209,9 +230,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             Card {
                 SwitchRow(
                     stringResource(R.string.allow_uninstall), settings.uninstallEnabled, { vm.edit { setUninstallEnabled(it) } },
-                    subtitle = stringResource(R.string.allow_uninstall_desc)
+                    subtitle = stringResource(R.string.allow_uninstall_desc),
+                    leading = { RowIcon(Icons.Trash, 0xFFDB3B26) }
                 )
-                Divider()
+                Divider(RowIconInset)
                 ListRow(
                     stringResource(R.string.root_access),
                     subtitle = stringResource(
@@ -222,7 +244,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                         }
                     ),
                     subtitleColor = if (state.root == RootState.UNAVAILABLE) OneUi.colors.danger else OneUi.colors.textSecondary,
-                    onClick = vm::checkRoot
+                    onClick = vm::checkRoot,
+                    leading = { RowIcon(Icons.Key, 0xFF8A8A92) }
                 )
             }
         }
@@ -258,18 +281,23 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                             { Box(Modifier.padding(end = 12.dp).size(9.dp).clip(CircleShape).background(OneUi.colors.danger)) }
                         }
                         else -> null
-                    }
+                    },
+                    leading = { RowIcon(Icons.Download, 0xFF387AFF) }
                 )
-                Divider()
+                Divider(RowIconInset)
                 SwitchRow(
                     stringResource(R.string.auto_update), settings.autoUpdate, { vm.setAutoUpdate(it) },
-                    subtitle = stringResource(R.string.auto_update_desc)
+                    subtitle = stringResource(R.string.auto_update_desc),
+                    leading = { RowIcon(Icons.Clock, 0xFF6C5CE7) }
                 )
             }
         }
         item(key = "about") {
             Card(Modifier.padding(top = 18.dp)) {
-                ListRow(stringResource(R.string.about), onClick = { open(Routes.ABOUT) })
+                ListRow(
+                    stringResource(R.string.about), onClick = { open(Routes.ABOUT) },
+                    leading = { RowIcon(Icons.Info, 0xFF8A8A92) }
+                )
             }
         }
     }
@@ -292,6 +320,12 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
         stringResource(R.string.auto_clean), settings.autoClearCacheMinutes, { choosingClean = false }, vm::setAutoClearCache
     )
 }
+
+private val RowIconInset = RowPadding + 36.dp + 16.dp
+
+/** Coloured round icon in front of a row, as in Samsung's Settings. */
+@Composable
+private fun RowIcon(icon: ImageVector, color: Long) = IconBadge(icon, Color(color), 36.dp)
 
 /** Light or Dark preview with its radio button, as on Samsung's Display page. */
 @Composable

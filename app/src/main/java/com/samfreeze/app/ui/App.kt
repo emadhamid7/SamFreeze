@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
+import com.samfreeze.app.ui.oneui.BackdropHost
 import com.samfreeze.app.ui.oneui.BarItem
 import com.samfreeze.app.ui.oneui.Dialog
 import com.samfreeze.app.ui.oneui.DialogButton
@@ -119,7 +120,7 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
             label = "screen",
             modifier = Modifier.fillMaxSize().background(OneUi.colors.background)
         ) { route ->
-            screens.SaveableStateProvider(route) {
+            BackdropHost { screens.SaveableStateProvider(route) {
                 when {
                     route == Routes.MAIN -> MainTabs(state, vm, tab, { tab = it }, ::open)
                     route == Routes.SETTINGS -> SettingsScreen(state, vm, ::open, ::back)
@@ -139,7 +140,7 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
                         null, route.removePrefix(Routes.NEW_MODE).split(',').filter { it.isNotEmpty() }.toSet(), state, vm, ::back
                     )
                 }
-            }
+            } }
         }
 
         state.progress?.let { ProgressDialog(it) }

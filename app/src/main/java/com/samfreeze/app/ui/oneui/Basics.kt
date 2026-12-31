@@ -1,11 +1,13 @@
 package com.samfreeze.app.ui.oneui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
@@ -97,7 +100,7 @@ fun Icon(
     )
 }
 
-/** One UI's press effect: the pressed area dims for a moment instead of rippling. [haptic] is felt on a tap. */
+/** One UI's press effect: the pressed area dims for a moment and shrinks a little. [haptic] is felt on a tap. */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.pressable(
     enabled: Boolean = true,
@@ -113,8 +116,9 @@ fun Modifier.pressable(
         if (pressed) OneUi.colors.press else OneUi.colors.press.copy(alpha = 0f),
         tween(if (pressed) 80 else 260), label = "press"
     )
+    val shrink by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "shrink")
     drawWithContent {
-        drawContent()
+        if (shrink == 1f) drawContent() else scale(shrink) { this@drawWithContent.drawContent() }
         drawRect(overlay)
     }.combinedClickable(
         interactionSource = source,
@@ -126,15 +130,20 @@ fun Modifier.pressable(
     )
 }
 
+/** The thumb stretches under the finger, then springs across. */
 @Composable
 fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = OneUi.colors
     val haptics = LocalHaptics.current
     val track by animateColorAsState(if (checked) colors.primary else colors.switchOff, tween(200), label = "track")
-    val thumb by animateDpAsState(if (checked) 17.dp else 2.5.dp, tween(200), label = "thumb")
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val length = if (pressed) 22.dp else 17.5.dp
+    val thumb by animateDpAsState(length, spring(dampingRatio = 0.7f, stiffness = 700f), label = "length")
+    val place by animateDpAsState(if (checked) 34.5.dp - length else 2.5.dp, spring(dampingRatio = 0.72f, stiffness = 520f), label = "place")
     val toggle = if (onCheckedChange == null) Modifier else Modifier.toggleable(
         value = checked,
-        interactionSource = remember { MutableInteractionSource() },
+        interactionSource = source,
         indication = null,
         enabled = enabled,
         role = Role.Switch,
@@ -143,7 +152,7 @@ fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Mo
     // The touch area is larger than the drawing.
     Box(modifier.then(toggle).size(48.dp, 44.dp).alpha(if (enabled) 1f else 0.4f), Alignment.Center) {
         Box(Modifier.size(37.dp, 22.5.dp).clip(CircleShape).background(track), Alignment.CenterStart) {
-            Box(Modifier.offset(x = thumb).size(17.5.dp).clip(CircleShape).background(Color(0xFFFCFCFE)))
+            Box(Modifier.offset(x = place).size(thumb, 17.5.dp).clip(CircleShape).background(Color(0xFFFCFCFE)))
         }
     }
 }

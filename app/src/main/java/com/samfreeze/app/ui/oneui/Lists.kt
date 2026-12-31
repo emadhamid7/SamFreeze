@@ -1,12 +1,14 @@
 package com.samfreeze.app.ui.oneui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -42,6 +46,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,18 +65,22 @@ private fun partShape(index: Int, count: Int): RoundedCornerShape {
 
 /**
  * Lazy rows that together look like one rounded card, so a list of 500 apps
- * is still one card without drawing all of it.
+ * is still one card without drawing all of it. Rows slide to their new place
+ * when the list changes.
  */
-@OptIn(ExperimentalFoundationApi::class)
 fun <T> LazyListScope.cardItems(
     items: List<T>,
     key: (T) -> Any,
     dividerInset: Dp = RowPadding,
+    /** Null for the usual card colour. */
+    color: Color? = null,
+    modifier: Modifier = Modifier,
     row: @Composable (T) -> Unit
 ) {
     itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> "card" }) { index, item ->
         Column(
-            Modifier.fillMaxWidth().clip(partShape(index, items.size)).background(OneUi.colors.card)
+            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(modifier)
+                .fillMaxWidth().clip(partShape(index, items.size)).background(color ?: OneUi.colors.card)
                 .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == items.size - 1) 4.dp else 0.dp)
         ) {
             row(item)
@@ -80,9 +90,9 @@ fun <T> LazyListScope.cardItems(
 }
 
 @Composable
-fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun Card(modifier: Modifier = Modifier, color: Color = OneUi.colors.card, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(CardCorner)).background(OneUi.colors.card),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(CardCorner)).background(color),
         content = content
     )
 }
@@ -161,10 +171,11 @@ fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null
 ) {
     ListRow(
-        title = title, subtitle = subtitle, enabled = enabled,
+        title = title, subtitle = subtitle, enabled = enabled, leading = leading,
         haptic = if (checked) Haptic.SWITCH_OFF else Haptic.SWITCH_ON,
         onClick = { onCheckedChange(!checked) },
         trailing = { Switch(checked, onCheckedChange, enabled = enabled) }
@@ -248,31 +259,44 @@ private fun Modifier.fadingEnd(width: Dp): Modifier =
         )
     }
 
-/** Equal-width choices in one container, each with a coloured dot. */
+/** How a choice in [Segments] looks: its [dot], and the [fill] with [content] on it while it is chosen. */
+class SegmentLook(val dot: Color, val fill: Color, val content: Color)
+
+/** Equal-width choices in one container. A pill in the choice's own colour slides to the one that is selected. */
 @Composable
-fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, dot: (T) -> Color, modifier: Modifier = Modifier) {
+fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, look: (T) -> SegmentLook, modifier: Modifier = Modifier) {
     val colors = OneUi.colors
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.field).padding(3.dp)) {
-        options.forEach { (value, label) ->
-            val on = value == selected
-            val fill by animateColorAsState(when {
-                    !on -> Color.Transparent
-                    colors.dark -> Color(0xFF4B4B52)
-                    else -> colors.floating
-                },
-                tween(180), label = "segment")
-            Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(fill)
-                    .pressable(role = Role.Tab) { onSelect(value) }.height(36.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(dot(value)))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    label, size = 13.sp, maxLines = 1, weight = FontWeight.SemiBold,
-                    color = if (on) colors.text else colors.textSecondary
-                )
+    val shape = RoundedCornerShape(21.dp)
+    BoxWithConstraints(modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(colors.field).padding(4.dp)) {
+        val width = maxWidth / options.size
+        val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+        val place by animateDpAsState(width * index.toFloat(), spring(dampingRatio = 0.8f, stiffness = 420f), label = "place")
+        val fill by animateColorAsState(look(selected).fill, tween(220), label = "fill")
+        Box(
+            Modifier.offset(x = place).size(width, 42.dp)
+                .shadow(5.dp, shape, ambientColor = fill, spotColor = fill)
+                .clip(shape).background(fill)
+        )
+        Row(Modifier.fillMaxWidth()) {
+            options.forEach { (value, label) ->
+                val on = value == selected
+                val content by animateColorAsState(if (on) look(value).content else colors.textSecondary, tween(180), label = "segment")
+                Row(
+                    Modifier.weight(1f).height(42.dp).clip(shape)
+                        .pressable(role = Role.Tab) { onSelect(value) }
+                        .semantics { this.selected = on },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!on) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(look(value).dot))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        label, size = if (on) 14.sp else 13.sp, maxLines = 1, color = content,
+                        weight = if (on) FontWeight.Bold else FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

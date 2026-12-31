@@ -115,6 +115,8 @@ fun Screen(
     pinned: (@Composable () -> Unit)? = null,
     /** Runs when the list is pulled down from the top, and returns once it is done. */
     onRefresh: (suspend () -> Unit)? = null,
+    /** Lets the page move sideways between groups. */
+    swipe: SwipeState<*>? = null,
     content: LazyListScope.() -> Unit
 ) {
     val colors = OneUi.colors
@@ -160,7 +162,7 @@ fun Screen(
                 top = statusBar + ToolbarHeight,
                 bottom = navigationBar + bottomSpace
             ),
-            modifier = Modifier.fillMaxSize().nestedScroll(pull)
+            modifier = Modifier.fillMaxSize().backdropSource(listState).let { swipe?.gestures(it) ?: it }.nestedScroll(pull)
         ) {
             item(key = "one_ui_header") {
                 val tabs = if (pinned != null) ToolbarHeight else 0.dp
@@ -193,9 +195,9 @@ fun Screen(
                     Brush.verticalGradient(
                         0f to colors.background,
                         // Solid where tabs sit right below, or rows would show between the two.
-                        0.62f to colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.97f),
+                        0.62f to colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.94f),
                         (if (pinned != null && !docks) 0.99f else 0.63f) to
-                            colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.93f),
+                            colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.88f),
                         1f to colors.background.copy(alpha = 0f)
                     )
                 )
@@ -275,7 +277,7 @@ fun MoreButton(items: List<MenuItem>) {
     if (open) PopupMenu(items) { open = false }
 }
 
-/** Surface that hovers above the content. */
+/** Surface that hovers above the content, which shines through it where the phone can blur. */
 @Composable
 fun Modifier.floating(shape: androidx.compose.ui.graphics.Shape, elevation: Dp = 12.dp): Modifier {
     val colors = OneUi.colors
@@ -283,7 +285,7 @@ fun Modifier.floating(shape: androidx.compose.ui.graphics.Shape, elevation: Dp =
     return this
         .shadow(elevation, shape, clip = false, ambientColor = shade, spotColor = shade)
         .clip(shape)
-        .background(colors.floating)
+        .frosted(colors.floating)
         .border(0.7.dp, if (colors.dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.04f), shape)
 }
 

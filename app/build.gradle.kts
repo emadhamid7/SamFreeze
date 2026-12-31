@@ -4,7 +4,7 @@ plugins {
 }
 
 // The only place the version is set. The version code follows from it: 3.1.2 becomes 30102.
-val appVersion = "3.1.0"
+val appVersion = "3.2.0"
 
 val releaseKeystore = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
 val canSignRelease = releaseKeystore.exists() && !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()
@@ -78,7 +78,7 @@ dependencies {
 
     // The interface is drawn with Compose's foundation only: every One UI
     // part lives in ui/oneui, so there is no Material library in the app.
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")

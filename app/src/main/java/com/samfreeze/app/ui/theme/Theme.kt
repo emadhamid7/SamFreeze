@@ -12,6 +12,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.DeviceFontFamilyName
@@ -92,6 +93,24 @@ fun riskColor(level: FreezeLevel): Color = when (level) {
     FreezeLevel.ADVANCED -> Color(0xFFF2B51D)
     FreezeLevel.EXPERT -> Color(0xFFFF8126)
     FreezeLevel.UNSAFE -> Color(0xFFF0433A)
+}
+
+/** The same colours, strong enough for a filled shape with [onRiskFill] on top. */
+fun riskFill(level: FreezeLevel): Color = when (level) {
+    FreezeLevel.RECOMMENDED -> Color(0xFF23893C)
+    FreezeLevel.ADVANCED -> Color(0xFFF6BE2E)
+    FreezeLevel.EXPERT -> Color(0xFFD95F0E)
+    FreezeLevel.UNSAFE -> Color(0xFFD5342B)
+}
+
+fun onRiskFill(level: FreezeLevel): Color = if (level == FreezeLevel.ADVANCED) Color(0xFF1B1400) else Color.White
+
+/** The card colour with a hint of the group's own. [strong] is for the card at the top of the group. */
+@Composable
+fun riskTint(level: FreezeLevel, strong: Boolean = false): Color {
+    val colors = OneUi.colors
+    val share = if (colors.dark) (if (strong) 0.19f else 0.11f) else (if (strong) 0.18f else 0.09f)
+    return riskColor(level).copy(alpha = share).compositeOver(colors.card)
 }
 
 @Composable

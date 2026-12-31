@@ -2,6 +2,7 @@ package com.samfreeze.app.ui.screens
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -44,6 +48,7 @@ import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.Hint
+import com.samfreeze.app.ui.oneui.Icon
 import com.samfreeze.app.ui.oneui.IconBadge
 import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
@@ -53,15 +58,20 @@ import com.samfreeze.app.ui.oneui.PillButton
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SectionTitle
+import com.samfreeze.app.ui.oneui.SegmentLook
 import com.samfreeze.app.ui.oneui.Segments
 import com.samfreeze.app.ui.oneui.Spinner
 import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.oneui.cardItems
+import com.samfreeze.app.ui.oneui.rememberSwipeState
 import com.samfreeze.app.ui.oneui.toFirstRow
 import com.samfreeze.app.ui.theme.OneUi
+import com.samfreeze.app.ui.theme.onRiskFill
 import com.samfreeze.app.ui.theme.riskColor
+import com.samfreeze.app.ui.theme.riskFill
+import com.samfreeze.app.ui.theme.riskTint
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,6 +103,7 @@ private fun rememberFreezeRequest(state: UiState, vm: MainViewModel): (AppInfo, 
 @Composable
 fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     var level by rememberSaveable { mutableStateOf(FreezeLevel.RECOMMENDED) }
+    val swipe = rememberSwipeState(FreezeLevel.values().toList(), level) { level = it }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val requestFreeze = rememberFreezeRequest(state, vm)
@@ -119,44 +130,46 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         }
     }
 
+    val tint = riskTint(level)
     Screen(
         title = stringResource(R.string.debloat),
-        subtitle = stringResource(R.string.debloat_desc),
+        subtitle = when {
+            state.listUpdating -> stringResource(R.string.list_updating)
+            state.listSize > 0 -> stringResource(R.string.list_size, state.listSize)
+            else -> stringResource(R.string.debloat_desc)
+        },
         onBack = onBack,
         listState = listState,
         expandable = !searching,
         toolbar = if (!searching) null else {
             { SearchToolbar(query.orEmpty(), { query = it }, onClose = { query = null }) }
         },
-        actions = { ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" }) },
+        swipe = if (searching || state.loading) null else swipe,
+        actions = {
+            if (state.listUpdating) Box(Modifier.size(44.dp), Alignment.Center) { Spinner(size = 20.dp) }
+            else ToolbarButton(Icons.Sync, stringResource(R.string.update_list), vm::updateDebloatList)
+            ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" })
+        },
         pinned = if (state.loading || searching) null else {
             {
                 Segments(
-                    FreezeLevel.values().map { it to levelName(it) }, level, { level = it },
-                    dot = { riskColor(it) }, modifier = Modifier.padding(horizontal = 4.dp)
+                    FreezeLevel.values().map { it to levelName(it) }, swipe.target, swipe::go,
+                    look = { SegmentLook(riskColor(it), riskFill(it), onRiskFill(it)) }, modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         },
     ) {
         if (notReady(state, vm::checkRoot)) return@Screen
         if (!searching) item(key = "about") {
-            Card(Modifier.padding(top = 4.dp, bottom = 10.dp)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 17.dp)) {
-                    Text(pluralStringResource(R.plurals.n_apps_on_phone, apps.size, apps.size), weight = FontWeight.SemiBold)
-                    Text(levelDescription(level), Modifier.padding(top = 3.dp), size = 14.sp, color = OneUi.colors.textSecondary)
-                }
-                Divider()
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.list_size, state.listSize), Modifier.weight(1f).padding(end = 12.dp),
-                        size = 14.sp, color = OneUi.colors.textSecondary
-                    )
-                    PillButton(
-                        stringResource(R.string.update), vm::updateDebloatList, quiet = true, small = true, busy = state.listUpdating
-                    )
+            Card(swipe.content.padding(top = 4.dp, bottom = 10.dp), color = riskTint(level, strong = true)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(riskFill(level)), Alignment.Center) {
+                        Icon(if (level == FreezeLevel.RECOMMENDED) Icons.Care else Icons.Warning, null, tint = onRiskFill(level), size = 23.dp)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 15.dp)) {
+                        Text(pluralStringResource(R.plurals.n_apps_on_phone, apps.size, apps.size), weight = FontWeight.SemiBold)
+                        Text(levelDescription(level), Modifier.padding(top = 2.dp), size = 14.sp, color = OneUi.colors.text.copy(alpha = 0.68f))
+                    }
                 }
             }
         }
@@ -164,7 +177,11 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
             if (words.isEmpty()) EmptyState(Icons.Check, stringResource(R.string.no_apps_here))
             else EmptyState(Icons.Search, stringResource(R.string.no_results))
         }
-        else cardItems(apps, key = { it.packageName }, dividerInset = AppDividerInset) { app ->
+        else cardItems(
+            apps, key = { it.packageName }, dividerInset = AppDividerInset,
+            // Search results come from every group, so they keep the plain colour.
+            color = if (words.isEmpty()) tint else null, modifier = swipe.content
+        ) { app ->
             val frozen = state.showsFrozen(app)
             val openInfo = { open(Routes.details(app.packageName)) }
             AppRow(

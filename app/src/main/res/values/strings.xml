@@ -178,6 +178,8 @@
     <string name="level_unsafe">Unsafe</string>
     <string name="level_unsafe_desc">Core system apps. Freezing one can stop your phone from starting up.</string>
     <string name="list_size">%1$,d packages in the debloat list</string>
+    <string name="update_list">Update the debloat list</string>
+    <string name="list_updating">Updating the debloat list…</string>
     <string name="list_updated">Debloat list updated. It now has %1$,d packages.</string>
     <string name="list_update_failed">Couldn\'t download the list. Check your connection and try again.</string>
 
@@ -314,9 +316,9 @@
     <string name="match_phone_theme">Match phone theme</string>
     <string name="use_palette">Use color palette</string>
     <string name="use_palette_desc">Take the accent color from your wallpaper</string>
-    <string name="vibration">Vibration</string>
-    <string name="touch_vibration">Touch vibration</string>
-    <string name="touch_vibration_desc">Vibrate for switches, buttons and long presses. Touch vibration also has to be on in your phone\'s settings.</string>
+    <string name="touch">Touch</string>
+    <string name="haptics">Haptics</string>
+    <string name="haptics_desc">Enable or disable touch vibrations</string>
     <string name="app_list">App list</string>
     <string name="show_package_names">Show package names</string>
     <string name="show_risk_dots">Show safety dots</string>
