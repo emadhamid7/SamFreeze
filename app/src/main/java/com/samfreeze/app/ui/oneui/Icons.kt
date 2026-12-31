@@ -66,11 +66,6 @@ object Icons {
         line("M8.4,12 L11.1,14.7 L15.8,9.7")
     }
 
-    private const val STAR =
-        "M12,3.4 L14.6,8.9 L20.6,9.7 L16.2,13.9 L17.3,19.9 L12,17 L6.7,19.9 L7.8,13.9 L3.4,9.7 L9.4,8.9 Z"
-    val Star = build { line(STAR) }
-    val StarFilled = build { solid(STAR); line(STAR) }
-
     val Open = build {
         line("M10.5,5 H7 A2.5,2.5 0 0 0 4.5,7.5 V17 A2.5,2.5 0 0 0 7,19.5 H16.5 A2.5,2.5 0 0 0 19,17 V13.5")
         line("M14,4.5 H19.5 V10 M19.2,4.8 L11.5,12.5")
@@ -86,11 +81,11 @@ object Icons {
     val Clock = build { line(circle(12f, 12f, 9f)); line("M12,6.8 V12 L15.6,14.2") }
     val Restore = build { line("M4.2,9.2 A8.6,8.6 0 1 1 3.6,13.5 M4,4.4 V9.4 H9"); line("M12,8 V12.3 L15,14") }
     val Moon = build { line("M20,14.2 A8.4,8.4 0 1 1 9.8,4 A6.8,6.8 0 0 0 20,14.2 Z") }
-    val Layers = build { line("M12,3.5 L20.5,8 L12,12.5 L3.5,8 Z M4,12.2 L12,16.5 L20,12.2 M4,16.2 L12,20.5 L20,16.2") }
     val Routine = build {
         line("M5.5,5 H18.5 A2,2 0 0 1 20.5,7 V8.5 A2,2 0 0 1 18.5,10.5 H5.5 A2,2 0 0 1 3.5,8.5 V7 A2,2 0 0 1 5.5,5 Z")
         line("M5.5,13.5 H18.5 A2,2 0 0 1 20.5,15.5 V17 A2,2 0 0 1 18.5,19 H5.5 A2,2 0 0 1 3.5,17 V15.5 A2,2 0 0 1 5.5,13.5 Z")
     }
+    val Info = build { line(circle(12f, 12f, 9f)); line("M12,11.2 V16.4"); solid(circle(12f, 7.9f, 1.15f)) }
     val Lock = build {
         line("M7,10.5 H17 A2,2 0 0 1 19,12.5 V18.5 A2,2 0 0 1 17,20.5 H7 A2,2 0 0 1 5,18.5 V12.5 A2,2 0 0 1 7,10.5 Z")
         line("M8,10.3 V7.5 A4,4 0 0 1 16,7.5 V10.3 M12,14.3 V16.7")

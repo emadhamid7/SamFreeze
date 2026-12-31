@@ -1,5 +1,7 @@
 package com.samfreeze.app.ui.oneui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -21,12 +23,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -163,32 +177,99 @@ fun IconBadge(icon: ImageVector, color: Color, size: Dp = 38.dp) {
     }
 }
 
+/** Gives one chip a colour and icon of its own, to set it apart from the rest. */
+class ChipAccent(val color: Color, val icon: ImageVector)
+
 /** Sideways-scrolling filter chips. */
 @Composable
-fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, dot: ((T) -> Color)? = null) {
+fun <T> Chips(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    accent: (T) -> ChipAccent? = { null }
+) {
     val colors = OneUi.colors
+    val scroll = rememberScrollState()
+    val edge = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val spans = remember { mutableStateMapOf<T, IntRange>() }
+    // The chosen chip is always in view, also after the row became narrower.
+    val span = spans[selected]
+    LaunchedEffect(span, scroll.viewportSize) {
+        if (span == null || scroll.viewportSize == 0) return@LaunchedEffect
+        if (span.first - edge < scroll.value) scroll.animateScrollTo((span.first - edge).coerceAtLeast(0))
+        else if (span.last + edge > scroll.value + scroll.viewportSize) scroll.animateScrollTo(span.last + edge - scroll.viewportSize)
+    }
     Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        modifier.fillMaxWidth().fadingEnd(14.dp).horizontalScroll(scroll).padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         options.forEach { (value, label) ->
             val on = value == selected
+            val special = accent(value)
+            val fill by animateColorAsState(
+                when {
+                    special != null -> if (on) special.color else special.color.copy(alpha = if (colors.dark) 0.24f else 0.15f)
+                    else -> if (on) colors.text else colors.card
+                }, tween(180), label = "chip"
+            )
+            val content = when {
+                special != null -> if (on) Color.White else special.color
+                else -> if (on) colors.background else colors.text
+            }
             Row(
                 Modifier
-                    .clip(CircleShape)
-                    .background(if (on) colors.text else colors.card)
+                    .onPlaced { val x = it.positionInParent().x.toInt(); spans[value] = x..x + it.size.width }
+                    .clip(CircleShape).background(fill)
                     .pressable(role = Role.Tab) { onSelect(value) }
-                    .height(36.dp)
-                    .padding(horizontal = 15.dp),
+                    .height(36.dp).padding(horizontal = 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (dot != null) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(dot(value)))
-                    Spacer(Modifier.width(7.dp))
+                if (special != null) {
+                    Icon(special.icon, null, tint = content, size = 15.dp)
+                    Spacer(Modifier.width(5.dp))
                 }
+                Text(label, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1, color = content)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+    }
+}
+
+/** Lets a sideways-scrolling row fade out at its end instead of being cut off. */
+private fun Modifier.fadingEnd(width: Dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - width.toPx(), endX = size.width),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+/** Equal-width choices in one container, each with a coloured dot. */
+@Composable
+fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, dot: (T) -> Color, modifier: Modifier = Modifier) {
+    val colors = OneUi.colors
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.field).padding(3.dp)) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            val fill by animateColorAsState(when {
+                    !on -> Color.Transparent
+                    colors.dark -> Color(0xFF4B4B52)
+                    else -> colors.floating
+                },
+                tween(180), label = "segment")
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(fill)
+                    .pressable(role = Role.Tab) { onSelect(value) }.height(36.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dot(value)))
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    label, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1,
-                    color = if (on) colors.background else colors.text
+                    label, size = 13.sp, maxLines = 1, weight = FontWeight.SemiBold,
+                    color = if (on) colors.text else colors.textSecondary
                 )
             }
         }

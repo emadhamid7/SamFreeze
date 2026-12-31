@@ -28,7 +28,7 @@ data class AppSettings(
     val showRiskDots: Boolean = true,
     val confirmBeforeFreeze: Boolean = false,
     val refreshOnResume: Boolean = true,
-    val uninstallEnabled: Boolean = false,
+    val uninstallEnabled: Boolean = true,
     val sortOrder: SortOrder = SortOrder.NAME,
     /** 0 means off. */
     val autoClearCacheMinutes: Int = 0,
@@ -39,12 +39,10 @@ data class AppSettings(
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
-        val FAVORITES = stringSetPreferencesKey("favorites")
         val THEME = stringPreferencesKey("theme")
         val USE_PALETTE = booleanPreferencesKey("use_palette")
         val SHOW_PACKAGE_NAMES = booleanPreferencesKey("show_package_names")
         val SHOW_RISK_DOTS = booleanPreferencesKey("show_risk_dots")
-        val UAD_AUTO_DOWNLOAD_DONE = booleanPreferencesKey("uad_auto_download_done")
         val CONFIRM_BEFORE_FREEZE = booleanPreferencesKey("confirm_before_freeze")
         val REFRESH_ON_RESUME = booleanPreferencesKey("refresh_on_resume")
         val UNINSTALL_ENABLED = booleanPreferencesKey("advanced_uninstall_enabled")
@@ -71,7 +69,7 @@ class PreferencesRepository(private val context: Context) {
             showRiskDots = p[Keys.SHOW_RISK_DOTS] ?: true,
             confirmBeforeFreeze = p[Keys.CONFIRM_BEFORE_FREEZE] ?: false,
             refreshOnResume = p[Keys.REFRESH_ON_RESUME] ?: true,
-            uninstallEnabled = p[Keys.UNINSTALL_ENABLED] ?: false,
+            uninstallEnabled = p[Keys.UNINSTALL_ENABLED] ?: true,
             sortOrder = SortOrder.values().firstOrNull { it.name == p[Keys.SORT_ORDER] } ?: SortOrder.NAME,
             autoClearCacheMinutes = p[Keys.AUTO_CLEAR_CACHE] ?: 0,
             autoQuickStopMinutes = p[Keys.AUTO_QUICK_STOP] ?: 0
@@ -89,21 +87,14 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setAutoClearCacheMinutes(value: Int) = write(Keys.AUTO_CLEAR_CACHE, value)
     suspend fun setAutoQuickStopMinutes(value: Int) = write(Keys.AUTO_QUICK_STOP, value)
 
-    /** Set once the full debloat list has been fetched, so it is only fetched automatically once. */
-    val uadAutoDownloadDone: Flow<Boolean> = read { it[Keys.UAD_AUTO_DOWNLOAD_DONE] ?: false }
-    suspend fun setUadAutoDownloadDone() = write(Keys.UAD_AUTO_DOWNLOAD_DONE, true)
-
     // ---- Lists ----
 
-    val favorites: Flow<Set<String>> = read { it[Keys.FAVORITES] ?: emptySet() }
     val quickStopList: Flow<Set<String>> = read { it[Keys.QUICK_STOP_LIST] ?: emptySet() }
 
     private suspend fun change(key: Preferences.Key<Set<String>>, block: (Set<String>) -> Set<String>) {
         context.dataStore.edit { it[key] = block(it[key] ?: emptySet()) }
     }
 
-    suspend fun toggleFavorite(pkg: String) = change(Keys.FAVORITES) { if (pkg in it) it - pkg else it + pkg }
-    suspend fun addFavorites(pkgs: Set<String>) = change(Keys.FAVORITES) { it + pkgs }
     suspend fun toggleQuickStop(pkg: String) = change(Keys.QUICK_STOP_LIST) { if (pkg in it) it - pkg else it + pkg }
     suspend fun addToQuickStop(pkgs: Set<String>) = change(Keys.QUICK_STOP_LIST) { it + pkgs }
     suspend fun clearQuickStop() = change(Keys.QUICK_STOP_LIST) { emptySet() }

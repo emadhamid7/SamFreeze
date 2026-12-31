@@ -28,18 +28,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
+import com.samfreeze.app.model.Access
+import com.samfreeze.app.model.AppDetails
+import com.samfreeze.app.model.AppInfo
+import com.samfreeze.app.model.Origin
 import com.samfreeze.app.ui.MainViewModel
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.formatBytes
 import com.samfreeze.app.ui.oneui.BarItem
 import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.ConfirmDialog
+import com.samfreeze.app.ui.oneui.Dialog
+import com.samfreeze.app.ui.oneui.DialogButton
 import com.samfreeze.app.ui.oneui.Divider
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.FloatingBar
@@ -53,7 +60,6 @@ import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SectionTitle
 import com.samfreeze.app.ui.oneui.SwitchRow
 import com.samfreeze.app.ui.oneui.Text
-import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.theme.OneUi
 import com.samfreeze.app.ui.theme.riskColor
 import kotlinx.coroutines.launch
@@ -67,9 +73,12 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
     var confirmFreeze by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
     var confirmUninstall by remember { mutableStateOf(false) }
+    var allPermissions by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<AppDetails?>(null) }
     var background by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(packageName) {
+        details = vm.details(packageName)
         vm.loadStorage(packageName)
         background = vm.isBackgroundAllowed(packageName)
     }
@@ -90,19 +99,14 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
 
     Box(Modifier.fillMaxSize()) {
         Screen(
-            title = stringResource(R.string.app_info),
+            title = app.label,
             onBack = onBack,
             expandable = false,
+            titleOnScroll = true,
             bottomSpace = FloatingBarSpace,
             actions = {
-                ToolbarButton(
-                    if (app.isFavorite) Icons.StarFilled else Icons.Star,
-                    stringResource(R.string.favorite),
-                    { vm.toggleFavorite(packageName) },
-                    tint = if (app.isFavorite) OneUi.colors.primary else OneUi.colors.text
-                )
                 MoreButton(
-                    listOfNotNull(
+                    listOf(
                         MenuItem(stringResource(R.string.open_in_settings)) {
                             context.open(
                                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
@@ -111,9 +115,7 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
                         MenuItem(stringResource(R.string.copy_package_name)) {
                             context.getSystemService(ClipboardManager::class.java)
                                 ?.setPrimaryClip(ClipData.newPlainText("package", packageName))
-                        },
-                        if (!state.settings.uninstallEnabled) null
-                        else MenuItem(stringResource(R.string.uninstall)) { confirmUninstall = true }
+                        }
                     )
                 )
             }
@@ -139,23 +141,7 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
                     )
                 }
             }
-            app.uadInfo?.let { info ->
-                item(key = "safety") {
-                    Card(Modifier.padding(bottom = 10.dp)) {
-                        Column(Modifier.padding(horizontal = 22.dp, vertical = 17.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(riskColor(info.freezeLevel)))
-                                Spacer(Modifier.width(9.dp))
-                                Text(levelName(info.freezeLevel), weight = FontWeight.SemiBold)
-                            }
-                            Text(
-                                info.description.trim().ifEmpty { levelDescription(info.freezeLevel) },
-                                Modifier.padding(top = 5.dp), size = 14.sp, color = OneUi.colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
+            item(key = "purpose") { PurposeCard(app, details) }
             item(key = "switches") {
                 Card {
                     SwitchRow(
@@ -207,29 +193,41 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
                     }
                 }
             }
+            details?.let { info ->
+                item(key = "permissions") {
+                    SectionTitle(stringResource(R.string.permissions))
+                    Card { PermissionRows(info) { allPermissions = true } }
+                }
+                item(key = "origin") {
+                    SectionTitle(stringResource(R.string.origin))
+                    Card { OriginRows(app, info) }
+                }
+            }
             item(key = "about") {
                 SectionTitle(stringResource(R.string.app_details))
                 Card {
                     ListRow(stringResource(R.string.package_name), subtitle = packageName)
                     Divider()
                     ListRow(stringResource(R.string.version), subtitle = app.versionName ?: "-")
-                    Divider()
-                    ListRow(
-                        stringResource(R.string.type),
-                        subtitle = stringResource(if (app.isSystemApp) R.string.system_app else R.string.user_app)
-                    )
+                    details?.let { info ->
+                        Divider()
+                        ListRow(stringResource(R.string.last_updated), subtitle = relativeTime(info.updatedAt))
+                        Divider()
+                        ListRow(stringResource(R.string.made_for), subtitle = stringResource(R.string.android_api, info.targetSdk))
+                        Divider()
+                        ListRow(
+                            stringResource(R.string.parts),
+                            subtitle = stringResource(R.string.parts_detail, info.screens, info.services)
+                        )
+                    }
                     Divider()
                     ListRow(stringResource(R.string.uid), subtitle = app.uid.toString())
-                    app.apkPath?.let {
-                        Divider()
-                        ListRow(stringResource(R.string.location), subtitle = it)
-                    }
                 }
             }
         }
 
         FloatingBar(
-            listOf(
+            listOfNotNull(
                 // Opening a frozen app unfreezes it first.
                 BarItem(Icons.Open, stringResource(R.string.open), enabled = frozen || launchIntent != null) {
                     if (frozen) vm.setFrozen(app, false) { context.open(vm.launchIntent(packageName)) }
@@ -239,12 +237,29 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
                     if (frozen) Icons.Sun else Icons.Snowflake,
                     stringResource(if (frozen) R.string.unfreeze else R.string.freeze)
                 ) { requestFreeze(!frozen) },
-                BarItem(Icons.Stop, stringResource(R.string.force_stop), enabled = !frozen) { confirmStop = true }
+                BarItem(Icons.Stop, stringResource(R.string.force_stop), enabled = !frozen) { confirmStop = true },
+                if (!state.settings.uninstallEnabled) null
+                else BarItem(Icons.Trash, stringResource(R.string.uninstall)) { confirmUninstall = true }
             ),
             Modifier.align(Alignment.BottomCenter)
         )
     }
 
+    if (allPermissions) Dialog(
+        onDismiss = { allPermissions = false },
+        title = stringResource(R.string.permissions),
+        buttons = listOf(DialogButton(stringResource(R.string.ok)) { allPermissions = false })
+    ) {
+        details?.permissions.orEmpty().forEach { (name, granted) ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 6.dp)) {
+                Text(name.substringAfterLast('.'), size = 14.sp)
+                Text(
+                    stringResource(if (granted) R.string.allowed else R.string.not_allowed), size = 13.sp,
+                    color = if (granted) OneUi.colors.primary else OneUi.colors.textSecondary
+                )
+            }
+        }
+    }
     if (confirmFreeze) FreezeDialog(app, vm.isRisky(app), { confirmFreeze = false }) { vm.setFrozen(app, true) }
     if (confirmStop) ConfirmDialog(
         title = stringResource(R.string.force_stop_title),
@@ -254,9 +269,141 @@ fun DetailsScreen(packageName: String, state: UiState, vm: MainViewModel, onBack
     ) { vm.forceStop(listOf(packageName)) }
     if (confirmUninstall) ConfirmDialog(
         title = stringResource(R.string.uninstall_title, app.label),
-        message = stringResource(if (app.isSystemApp) R.string.uninstall_system_body else R.string.uninstall_user_body),
+        message = listOfNotNull(
+            if (vm.isRisky(app)) stringResource(R.string.uninstall_risky) else null,
+            stringResource(if (app.isSystemApp) R.string.uninstall_system_body else R.string.uninstall_user_body)
+        ).joinToString("\n\n"),
         confirm = stringResource(R.string.uninstall),
         danger = true,
         onDismiss = { confirmUninstall = false }
     ) { vm.uninstall(app, then = onBack) }
+}
+
+/** The first thing on the page: what the app is for, and whether it is safe to freeze. */
+@Composable
+private fun PurposeCard(app: AppInfo, details: AppDetails?) {
+    val context = LocalContext.current
+    val info = app.uadInfo
+    val color = info?.let { riskColor(it.freezeLevel) } ?: OneUi.colors.textSecondary
+    Card(Modifier.padding(bottom = 10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.what_it_does), Modifier.weight(1f), weight = FontWeight.SemiBold)
+                Row(
+                    Modifier.clip(CircleShape).background(color.copy(alpha = 0.16f)).padding(horizontal = 11.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        info?.let { levelName(it.freezeLevel) } ?: stringResource(R.string.not_rated),
+                        size = 13.sp, weight = FontWeight.SemiBold
+                    )
+                }
+            }
+            val about = info?.description?.ifBlank { null } ?: details?.ownDescription
+            Text(
+                about ?: stringResource(if (app.isSystemApp) R.string.no_description_system else R.string.no_description_user),
+                Modifier.padding(top = 8.dp), size = 15.sp
+            )
+            if (info != null) Text(
+                levelDescription(info.freezeLevel), Modifier.padding(top = 8.dp), size = 14.sp, color = OneUi.colors.textSecondary
+            )
+            PillButton(
+                stringResource(R.string.search_online),
+                {
+                    val search = Uri.parse("https://www.google.com/search").buildUpon()
+                        .appendQueryParameter("q", app.packageName).build()
+                    context.open(Intent(Intent.ACTION_VIEW, search))
+                },
+                Modifier.padding(top = 14.dp), quiet = true, small = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionRows(details: AppDetails, onShowAll: () -> Unit) {
+    val (sensitive, abilities) = details.granted.partition { it.sensitive }
+    ListRow(
+        stringResource(R.string.can_access),
+        subtitle = if (sensitive.isEmpty()) stringResource(R.string.nothing_sensitive) else accessNames(sensitive), subtitleLines = 8
+    )
+    if (abilities.isNotEmpty()) {
+        Divider()
+        ListRow(stringResource(R.string.can_also), subtitle = accessNames(abilities), subtitleLines = 8)
+    }
+    if (details.denied.isNotEmpty()) {
+        Divider()
+        ListRow(stringResource(R.string.asked_not_allowed), subtitle = accessNames(details.denied), subtitleLines = 8)
+    }
+    if (details.permissions.isNotEmpty()) {
+        Divider()
+        ListRow(
+            pluralStringResource(R.plurals.see_all_permissions, details.permissions.size, details.permissions.size),
+            titleColor = OneUi.colors.primary, onClick = onShowAll
+        )
+    }
+}
+
+@Composable
+private fun OriginRows(app: AppInfo, details: AppDetails) {
+    ListRow(
+        stringResource(R.string.comes_from),
+        subtitle = stringResource(
+            when (details.origin) {
+                Origin.SYSTEM -> R.string.origin_system
+                Origin.SYSTEM_PRIVILEGED -> R.string.origin_privileged
+                Origin.PRODUCT -> R.string.origin_product
+                Origin.VENDOR -> R.string.origin_vendor
+                Origin.REGION -> R.string.origin_region
+                Origin.UPDATED_SYSTEM -> R.string.origin_updated
+                Origin.INSTALLED -> R.string.origin_installed
+            }
+        )
+    )
+    if (details.partOfSystem) {
+        Divider()
+        ListRow(
+            stringResource(R.string.part_of_system), subtitle = stringResource(R.string.part_of_system_desc),
+            titleColor = OneUi.colors.danger
+        )
+    }
+    app.apkPath?.let {
+        Divider()
+        ListRow(stringResource(R.string.location), subtitle = it)
+    }
+    details.installer?.let {
+        Divider()
+        ListRow(stringResource(R.string.installed_by), subtitle = it)
+    }
+}
+
+@Composable
+private fun accessNames(list: List<Access>): String {
+    val names = list.map {
+        stringResource(
+            when (it) {
+                Access.LOCATION -> R.string.access_location
+                Access.CAMERA -> R.string.access_camera
+                Access.MICROPHONE -> R.string.access_microphone
+                Access.CONTACTS -> R.string.access_contacts
+                Access.PHONE -> R.string.access_phone
+                Access.CALL_LOGS -> R.string.access_call_logs
+                Access.MESSAGES -> R.string.access_messages
+                Access.CALENDAR -> R.string.access_calendar
+                Access.FILES -> R.string.access_files
+                Access.NEARBY -> R.string.access_nearby
+                Access.HEALTH -> R.string.access_health
+                Access.NOTIFICATIONS -> R.string.access_notifications
+                Access.INTERNET -> R.string.access_internet
+                Access.START_AT_BOOT -> R.string.access_boot
+                Access.OVERLAY -> R.string.access_overlay
+                Access.INSTALL_APPS -> R.string.access_install
+                Access.CHANGE_SETTINGS -> R.string.access_settings
+                Access.SEE_USAGE -> R.string.access_usage
+            }
+        )
+    }
+    return names.joinToString(", ")
 }

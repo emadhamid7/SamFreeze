@@ -13,9 +13,12 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import android.util.LruCache
+import com.samfreeze.app.model.Access
+import com.samfreeze.app.model.AppDetails
 import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.AppState
 import com.samfreeze.app.model.AppStorage
+import com.samfreeze.app.model.Origin
 import com.samfreeze.app.root.Commands
 import com.samfreeze.app.root.RootShell
 import com.samfreeze.app.util.ProtectedPackages
@@ -190,6 +193,71 @@ class PackageRepository(private val context: Context, private val shell: RootShe
 
     suspend fun setBackgroundAllowed(packageName: String, allowed: Boolean): Boolean =
         shell.execute(Commands.setBackgroundAllowed(packageName, allowed)).success
+
+    /** Permissions, origin and the rest of what the app's own page shows. */
+    suspend fun details(packageName: String): AppDetails? = withContext(Dispatchers.IO) {
+        val everything = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or
+            PackageManager.GET_SERVICES or PackageManager.MATCH_DISABLED_COMPONENTS
+        // A few apps have so many parts that Android refuses to send them all at once.
+        val pkg = packageInfo(packageName, everything) ?: packageInfo(packageName, PackageManager.GET_PERMISSIONS)
+            ?: return@withContext null
+        val info = pkg.applicationInfo ?: return@withContext null
+
+        val flags = pkg.requestedPermissionsFlags
+        val permissions = pkg.requestedPermissions.orEmpty().mapIndexed { i, name ->
+            name to (((flags?.getOrNull(i) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0)
+        }.distinctBy { it.first }
+        val granted = permissions.filter { it.second }.mapTo(HashSet()) { it.first }
+        val asked = permissions.mapTo(HashSet()) { it.first }
+        val (has, wants) = Access.values().filter { a -> a.permissions.any { it in asked } }
+            .partition { a -> a.permissions.any { it in granted } }
+
+        AppDetails(
+            ownDescription = runCatching { info.loadDescription(pm)?.toString()?.trim() }.getOrNull()?.ifEmpty { null },
+            granted = has,
+            denied = wants.filter { it.sensitive },
+            permissions = permissions.sortedWith(compareBy({ !it.second }, { it.first })),
+            origin = originOf(info),
+            partOfSystem = info.uid % 100_000 < Process.FIRST_APPLICATION_UID,
+            installer = installerOf(packageName),
+            updatedAt = pkg.lastUpdateTime,
+            targetSdk = info.targetSdkVersion,
+            screens = pkg.activities?.size ?: 0,
+            services = pkg.services?.size ?: 0
+        )
+    }
+
+    private fun packageInfo(packageName: String, flags: Int): PackageInfo? = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, flags)
+        }
+    }.getOrNull()
+
+    private fun originOf(info: ApplicationInfo): Origin {
+        val path = info.sourceDir.orEmpty()
+        return when {
+            (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 -> Origin.INSTALLED
+            (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 -> Origin.UPDATED_SYSTEM
+            path.startsWith("/prism") || path.startsWith("/optics") || path.startsWith("/odm") -> Origin.REGION
+            path.startsWith("/vendor") -> Origin.VENDOR
+            "/priv-app/" in path -> Origin.SYSTEM_PRIVILEGED
+            path.startsWith("/product") -> Origin.PRODUCT
+            else -> Origin.SYSTEM
+        }
+    }
+
+    private fun installerOf(packageName: String): String? = runCatching {
+        val installer = if (Build.VERSION.SDK_INT >= 30) {
+            pm.getInstallSourceInfo(packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstallerPackageName(packageName)
+        }
+        installer?.let { name -> runCatching { labelOf(pm.getApplicationInfo(name, 0)) }.getOrDefault(name) }
+    }.getOrNull()
 
     fun launchIntent(packageName: String): Intent? =
         runCatching { pm.getLaunchIntentForPackage(packageName) }.getOrNull()

@@ -18,8 +18,8 @@ import java.net.URL
  *
  * Source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation
  *
- * A small copy ships with the app so everything works offline. The full list
- * is downloaded once on first start, and after that only when the user asks.
+ * The full list ships with the app, so descriptions work offline from the start. A newer
+ * one is downloaded only when the user asks.
  */
 class UadListRepository(private val context: Context) {
 
@@ -37,7 +37,8 @@ class UadListRepository(private val context: Context) {
 
     private fun loadBestAvailable(): Map<String, UadPackageInfo> {
         val cache = cacheFile()
-        if (cache.exists()) {
+        // After an app update the list that came with it is the newer one.
+        if (cache.exists() && cache.lastModified() > installedAt()) {
             val parsed = runCatching { parse(cache.readText()) }.getOrNull()
             if (parsed != null && parsed.isNotEmpty()) {
                 return parsed
@@ -48,6 +49,10 @@ class UadListRepository(private val context: Context) {
             parse(text)
         }.getOrDefault(emptyMap())
     }
+
+    private fun installedAt(): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
 
     private fun parse(text: String): Map<String, UadPackageInfo> {
         val root = JSONObject(text)

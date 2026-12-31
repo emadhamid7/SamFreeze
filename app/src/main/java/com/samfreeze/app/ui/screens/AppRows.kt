@@ -9,7 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,9 +42,13 @@ import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.FreezeLevel
 import com.samfreeze.app.ui.oneui.CheckCircle
 import com.samfreeze.app.ui.oneui.ConfirmDialog
+import com.samfreeze.app.ui.oneui.Icon
+import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
 import com.samfreeze.app.ui.oneui.RowPadding
+import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.Text
+import com.samfreeze.app.ui.oneui.pressable
 import com.samfreeze.app.ui.theme.OneUi
 import com.samfreeze.app.ui.theme.riskColor
 
@@ -100,6 +109,7 @@ fun AppRow(
     subtitle: String?,
     onClick: () -> Unit,
     subtitleColor: Color = OneUi.colors.textSecondary,
+    subtitleLines: Int = 1,
     frozen: Boolean = app.isFrozen,
     showRisk: Boolean = false,
     checked: Boolean? = null,
@@ -110,7 +120,7 @@ fun AppRow(
         title = app.label,
         titleLines = 1,
         subtitle = subtitle,
-        subtitleLines = 1,
+        subtitleLines = subtitleLines,
         subtitleColor = subtitleColor,
         onClick = onClick,
         onLongClick = onLongClick,
@@ -123,6 +133,22 @@ fun AppRow(
         },
         trailing = trailing
     )
+}
+
+/**
+ * Freeze switch at the end of a row. The line in front of it shows that the row
+ * itself does something else: it opens the app's page. With [onInfo] there is
+ * an info button for that as well.
+ */
+@Composable
+fun RowSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, onInfo: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onInfo != null) Box(
+            Modifier.size(40.dp).clip(CircleShape).pressable(role = Role.Button, onClick = onInfo), Alignment.Center
+        ) { Icon(Icons.Info, stringResource(R.string.app_info), tint = OneUi.colors.textSecondary, size = 22.dp) }
+        Box(Modifier.padding(horizontal = 6.dp).width(0.8.dp).height(24.dp).background(OneUi.colors.divider))
+        Switch(checked, onCheckedChange)
+    }
 }
 
 /** Asks before freezing. Apps that can break the phone get a stronger text. */

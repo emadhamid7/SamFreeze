@@ -13,7 +13,6 @@ data class AppInfo(
     val installedAt: Long = 0L,
     /** Folder the APK lives in, such as /system/priv-app/Foo. */
     val apkPath: String? = null,
-    val isFavorite: Boolean = false,
     val isRunning: Boolean = false,
     /** Set when the debloat list knows this package. */
     val uadInfo: UadPackageInfo? = null
@@ -26,6 +25,6 @@ data class AppStorage(val appBytes: Long, val dataBytes: Long, val cacheBytes: L
     val total: Long get() = appBytes + dataBytes
 }
 
-enum class AppFilter { USER, SYSTEM, ALL, FROZEN, FAVORITES, RUNNING, SELECTED }
+enum class AppFilter { USER, SYSTEM, FROZEN, ALL, RUNNING, SELECTED }
 
 enum class SortOrder { NAME, SIZE, LAST_USED, INSTALLED }

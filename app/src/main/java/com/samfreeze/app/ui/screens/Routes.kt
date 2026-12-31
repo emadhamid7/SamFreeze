@@ -5,7 +5,7 @@ object Routes {
     const val MAIN = "main"
     const val SETTINGS = "settings"
     const val ABOUT = "about"
-    const val LEVELS = "levels"
+    const val DEBLOAT = "debloat"
     const val FROZEN = "frozen"
     const val UNUSED = "unused"
     const val MODES = "modes"

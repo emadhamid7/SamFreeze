@@ -43,10 +43,10 @@ import com.samfreeze.app.ui.screens.AboutScreen
 import com.samfreeze.app.ui.screens.AppsTab
 import com.samfreeze.app.ui.screens.CacheScreen
 import com.samfreeze.app.ui.screens.CareTab
+import com.samfreeze.app.ui.screens.DebloatScreen
 import com.samfreeze.app.ui.screens.DetailsScreen
 import com.samfreeze.app.ui.screens.FrozenScreen
 import com.samfreeze.app.ui.screens.HistoryScreen
-import com.samfreeze.app.ui.screens.LevelsScreen
 import com.samfreeze.app.ui.screens.ModeEditScreen
 import com.samfreeze.app.ui.screens.ModesScreen
 import com.samfreeze.app.ui.screens.QuickStopTab
@@ -113,7 +113,7 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
                     route == Routes.MAIN -> MainTabs(state, vm, tab, { tab = it }, ::open)
                     route == Routes.SETTINGS -> SettingsScreen(state, vm, ::open, ::back)
                     route == Routes.ABOUT -> AboutScreen(state, vm, ::back)
-                    route == Routes.LEVELS -> LevelsScreen(state, vm, ::open, ::back)
+                    route == Routes.DEBLOAT -> DebloatScreen(state, vm, ::open, ::back)
                     route == Routes.FROZEN -> FrozenScreen(state, vm, ::open, ::back)
                     route == Routes.UNUSED -> UnusedScreen(state, vm, ::open, ::back)
                     route == Routes.MODES -> ModesScreen(state, vm, ::open, ::back)

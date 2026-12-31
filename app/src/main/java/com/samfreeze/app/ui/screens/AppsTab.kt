@@ -18,18 +18,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.samfreeze.app.R
 import com.samfreeze.app.model.AppFilter
 import com.samfreeze.app.model.AppInfo
+import com.samfreeze.app.model.FreezeLevel
 import com.samfreeze.app.model.SortOrder
 import com.samfreeze.app.ui.MainViewModel
 import com.samfreeze.app.ui.RootState
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.formatBytes
 import com.samfreeze.app.ui.oneui.BarItem
+import com.samfreeze.app.ui.oneui.ChipAccent
 import com.samfreeze.app.ui.oneui.Chips
 import com.samfreeze.app.ui.oneui.ChoiceDialog
 import com.samfreeze.app.ui.oneui.ConfirmDialog
@@ -38,6 +42,7 @@ import com.samfreeze.app.ui.oneui.DialogButton
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.FloatingBar
 import com.samfreeze.app.ui.oneui.FloatingBarSpace
+import com.samfreeze.app.ui.oneui.FloatingButton
 import com.samfreeze.app.ui.oneui.GoToTop
 import com.samfreeze.app.ui.oneui.Hint
 import com.samfreeze.app.ui.oneui.Icons
@@ -49,11 +54,14 @@ import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SelectionToolbar
 import com.samfreeze.app.ui.oneui.Spinner
-import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.oneui.cardItems
+import com.samfreeze.app.ui.oneui.toFirstRow
 import com.samfreeze.app.ui.theme.OneUi
 import kotlinx.coroutines.launch
+
+/** Ice blue, so the frozen apps are easy to find among the other tabs. */
+private val FrozenAccent = ChipAccent(Color(0xFF149BE0), Icons.Snowflake)
 
 /** Shown instead of a list while there is nothing to list yet. Returns true when it did so. */
 fun LazyListScope.notReady(state: UiState, onRetry: () -> Unit): Boolean {
@@ -75,9 +83,12 @@ fun LazyListScope.notReady(state: UiState, onRetry: () -> Unit): Boolean {
 }
 
 @Composable
-fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelectionChange: (Boolean) -> Unit) {
+fun AppsTab(
+    state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelectionChange: (Boolean) -> Unit
+) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     var filter by rememberSaveable { mutableStateOf(AppFilter.USER) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var selecting by rememberSaveable { mutableStateOf(false) }
@@ -114,7 +125,6 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
             filter == AppFilter.USER -> state.apps.filter { !it.isSystemApp }
             filter == AppFilter.SYSTEM -> state.apps.filter { it.isSystemApp }
             filter == AppFilter.FROZEN -> state.apps.filter { it.isFrozen }
-            filter == AppFilter.FAVORITES -> state.apps.filter { it.isFavorite }
             else -> state.apps
         }.byName()
         when (sort) {
@@ -122,6 +132,15 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
             SortOrder.SIZE -> filtered.sortedByDescending { state.storage[it.packageName]?.total ?: 0L }
             SortOrder.LAST_USED -> filtered.sortedByDescending { state.lastUsed?.get(it.packageName) ?: 0L }
             SortOrder.INSTALLED -> filtered.sortedByDescending { it.installedAt }
+        }
+    }
+    // Another tab starts at its first row. Only on a real switch, so coming back
+    // from an app's page leaves the list where it was.
+    var shown by remember { mutableStateOf(filter) }
+    LaunchedEffect(filter) {
+        if (shown != filter) {
+            shown = filter
+            listState.toFirstRow(density)
         }
     }
     // Results start at the top, wherever the list was before.
@@ -148,7 +167,7 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
             ),
             listState = listState,
             expandable = !searching,
-            bottomSpace = FloatingBarSpace,
+            bottomSpace = FloatingBarSpace + 66.dp,
             toolbar = when {
                 selecting -> {
                     { titleAlpha ->
@@ -168,6 +187,21 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
                 }
                 else -> null
             },
+            pinned = if (searching || state.loading) null else {
+                {
+                    Chips(
+                        listOf(
+                            AppFilter.USER to stringResource(R.string.filter_user),
+                            AppFilter.SYSTEM to stringResource(R.string.filter_system),
+                            AppFilter.FROZEN to stringResource(R.string.filter_frozen),
+                            AppFilter.ALL to stringResource(R.string.all)
+                        ),
+                        selected = filter,
+                        onSelect = { filter = it },
+                        accent = { if (it == AppFilter.FROZEN) FrozenAccent else null }
+                    )
+                }
+            },
             actions = {
                 ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" })
                 MoreButton(
@@ -182,27 +216,12 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
         ) {
             if (notReady(state, vm::checkRoot)) return@Screen
 
-            if (!searching || query.isNullOrBlank()) item(key = "chips") {
-                Chips(
-                    listOf(
-                        AppFilter.USER to stringResource(R.string.filter_user),
-                        AppFilter.SYSTEM to stringResource(R.string.filter_system),
-                        AppFilter.FROZEN to stringResource(R.string.filter_frozen),
-                        AppFilter.FAVORITES to stringResource(R.string.filter_favorites),
-                        AppFilter.ALL to stringResource(R.string.all)
-                    ),
-                    selected = filter, onSelect = { filter = it }
-                )
-            }
             if (visible.isEmpty()) {
                 item(key = "empty") {
                     when {
                         !query.isNullOrBlank() -> EmptyState(Icons.Search, stringResource(R.string.no_results))
                         filter == AppFilter.FROZEN -> EmptyState(
                             Icons.Snowflake, stringResource(R.string.no_frozen_apps), stringResource(R.string.no_frozen_apps_body)
-                        )
-                        filter == AppFilter.FAVORITES -> EmptyState(
-                            Icons.Star, stringResource(R.string.no_favorites), stringResource(R.string.no_favorites_body)
                         )
                         else -> EmptyState(Icons.Apps, stringResource(R.string.no_apps))
                     }
@@ -236,7 +255,7 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
                         if (app.packageName !in selected) selected = selected + app.packageName
                     },
                     trailing = if (selecting) null else {
-                        { Switch(frozen, { requestFreeze(app, it) }) }
+                        { RowSwitch(frozen, { requestFreeze(app, it) }) }
                     }
                 )
             }
@@ -244,6 +263,18 @@ fun AppsTab(state: UiState, vm: MainViewModel, open: (String) -> Unit, onSelecti
         }
 
         Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 78.dp)) { GoToTop(listState) }
+
+        // Always there on the main screen: the quickest way to what is safe to freeze.
+        if (!selecting && !searching && state.root == RootState.AVAILABLE && !state.loading) {
+            val toFreeze = remember(state.apps) {
+                state.apps.count { !it.isFrozen && it.uadInfo?.freezeLevel == FreezeLevel.RECOMMENDED }
+            }
+            FloatingButton(
+                Icons.Broom, stringResource(R.string.debloat), count = toFreeze,
+                onClick = { open(Routes.DEBLOAT) },
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = 92.dp)
+            )
+        }
 
         if (selecting) {
             FloatingBar(

@@ -9,14 +9,12 @@ import org.json.JSONObject
 data class Backup(
     val frozen: Set<String>,
     val quickStop: Set<String>,
-    val favorites: Set<String> = emptySet(),
     val modes: List<Mode> = emptyList()
 ) {
     fun toJson(): String = JSONObject()
         .put("version", 3)
         .put("frozenApps", JSONArray(frozen.sorted()))
         .put("quickStopList", JSONArray(quickStop.sorted()))
-        .put("favorites", JSONArray(favorites.sorted()))
         .put("modes", Mode.listToJson(modes))
         .toString(2)
 
@@ -28,7 +26,6 @@ data class Backup(
             Backup(
                 frozen = root.optJSONArray("frozenApps").toStringSet(),
                 quickStop = root.optJSONArray("quickStopList").toStringSet(),
-                favorites = root.optJSONArray("favorites").toStringSet(),
                 modes = Mode.listFromJson(root.optJSONArray("modes"))
             )
         }.getOrNull()

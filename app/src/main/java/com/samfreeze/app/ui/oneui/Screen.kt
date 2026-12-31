@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -65,15 +69,20 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
 import com.samfreeze.app.ui.theme.OneUi
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private val ToolbarHeight = 60.dp
-private val ExpandedHeight = 148.dp
+private val ExpandedHeight = 136.dp
+
+private val BarCorner = 22.dp
 
 /** Room to leave at the end of a list so the floating bar never covers the last row. */
 val FloatingBarSpace = 96.dp
@@ -84,6 +93,11 @@ val FloatingBarSpace = 96.dp
  *
  * [toolbar] replaces the whole toolbar while it is set (search, selection). It
  * is handed the opacity its own title should have while the large one is showing.
+ *
+ * [pinned] is a row of tabs that starts under the large title and slides into
+ * the toolbar next to the buttons as the page scrolls, so it is always within
+ * reach. It takes the place of the small title. Pages with a back button have no
+ * room for that, so there it stops right below the toolbar.
  */
 @Composable
 fun Screen(
@@ -92,31 +106,42 @@ fun Screen(
     onBack: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     expandable: Boolean = true,
+    /** For pages that show their own large heading: the toolbar title waits until that has scrolled away. */
+    titleOnScroll: Boolean = false,
     bottomSpace: Dp = 28.dp,
     toolbar: (@Composable (titleAlpha: () -> Float) -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    pinned: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     val colors = OneUi.colors
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val headerHeight by animateDpAsState(if (expandable) ExpandedHeight else 0.dp, tween(240), label = "header")
-    val headerPx = with(LocalDensity.current) { ExpandedHeight.toPx() }
+    val density = LocalDensity.current
+    val headerPx = with(density) { ExpandedHeight.toPx() }
+    val toolbarPx = with(density) { ToolbarHeight.toPx() }
+    val statusBarPx = with(density) { statusBar.toPx() }
+    var actionsPx by remember { mutableStateOf(0) }
+    val docks = pinned != null && toolbar == null && onBack == null
+    val restPx = if (docks) headerPx + toolbarPx else headerPx
 
     // 0 = large title showing, 1 = only the toolbar left.
-    val collapsed by remember(listState, expandable) {
+    val collapsed by remember(listState, expandable, titleOnScroll) {
         derivedStateOf {
-            if (!expandable || listState.firstVisibleItemIndex > 0) 1f
+            if (listState.firstVisibleItemIndex > 1 || (!titleOnScroll && (!expandable || listState.firstVisibleItemIndex > 0))) 1f
+            else if (titleOnScroll) (if (listState.firstVisibleItemIndex == 0) 0f else (listState.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f))
             else (listState.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f)
         }
     }
 
     // Never rest half way: settle on the large title or on the toolbar.
-    LaunchedEffect(listState, expandable) {
+    LaunchedEffect(listState, expandable, restPx) {
         if (!expandable) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling && collapsed > 0f && collapsed < 1f) {
-                listState.animateScrollToItem(0, if (collapsed < 0.5f) 0 else headerPx.toInt())
+            val offset = listState.firstVisibleItemScrollOffset
+            if (!scrolling && listState.firstVisibleItemIndex == 0 && offset > 0 && offset < restPx - 1f) {
+                listState.animateScrollToItem(0, if (offset < restPx / 2) 0 else restPx.roundToInt())
             }
         }
     }
@@ -134,11 +159,12 @@ fun Screen(
             modifier = Modifier.fillMaxSize()
         ) {
             item(key = "one_ui_header") {
+                val tabs = if (pinned != null) ToolbarHeight else 0.dp
                 Column(
-                    Modifier.fillMaxWidth().height(headerHeight).graphicsLayer {
+                    Modifier.fillMaxWidth().padding(bottom = tabs).height(headerHeight).graphicsLayer {
                         alpha = (1f - collapsed * 1.7f).coerceIn(0f, 1f)
                         translationY = collapsed * headerPx * 0.35f
-                    }.padding(start = 24.dp, end = 24.dp, bottom = 34.dp),
+                    }.padding(start = 24.dp, end = 24.dp, bottom = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -160,11 +186,42 @@ fun Screen(
                 .background(
                     Brush.verticalGradient(
                         0f to colors.background,
-                        0.62f to colors.background.copy(alpha = 0.94f),
+                        // Solid where tabs sit right below, or rows would show between the two.
+                        0.62f to colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.97f),
+                        (if (pinned != null && !docks) 0.99f else 0.63f) to
+                            colors.background.copy(alpha = if (pinned != null && !docks) 1f else 0.93f),
                         1f to colors.background.copy(alpha = 0f)
                     )
                 )
         )
+        if (pinned != null) {
+            val top = {
+                val scrolled = if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
+                val rest = if (docks) statusBarPx else statusBarPx + toolbarPx
+                (statusBarPx + toolbarPx + headerPx - scrolled).coerceAtLeast(rest)
+            }
+            if (!docks) {
+                // Rows pass behind the tabs, so they need a backdrop of their own.
+                Box(
+                    Modifier.offset { IntOffset(0, top().roundToInt()) }.fillMaxWidth()
+                        .height(ToolbarHeight + 10.dp)
+                        .background(Brush.verticalGradient(0f to colors.background, 0.85f to colors.background.copy(alpha = 0.95f), 1f to colors.background.copy(alpha = 0f)))
+                )
+            }
+            Column(Modifier.offset { IntOffset(0, top().roundToInt()) }.padding(horizontal = side)) {
+                Box(
+                    Modifier.fillMaxWidth().height(ToolbarHeight).layout { measurable, constraints ->
+                        // Gives way to the buttons over the last stretch, as it slides in beside them.
+                        val docked = if (!docks) 0f else (1f - (top() - statusBarPx) / toolbarPx).coerceIn(0f, 1f)
+                        val width = (constraints.maxWidth - docked * actionsPx).roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
+                    },
+                    Alignment.CenterStart
+                ) { pinned() }
+            }
+        }
+
         val titleAlpha = { ((collapsed - 0.6f) / 0.4f).coerceIn(0f, 1f) }
         Box(Modifier.statusBarsPadding().padding(horizontal = side).fillMaxWidth().height(ToolbarHeight), Alignment.Center) {
             if (toolbar != null) toolbar(titleAlpha)
@@ -172,16 +229,23 @@ fun Screen(
                 if (onBack != null) {
                     ToolbarGroup { ToolbarButton(Icons.Back, stringResource(R.string.back), onBack) }
                 }
-                Text(
+                if (docks) Spacer(Modifier.weight(1f))
+                else Text(
                     title,
                     Modifier.weight(1f).padding(horizontal = 14.dp)
                         .graphicsLayer { alpha = titleAlpha() },
                     size = 20.sp, weight = FontWeight.SemiBold, maxLines = 1
                 )
-                if (actions != null) ToolbarGroup(actions)
+                if (actions != null) Box(Modifier.onSizeChanged { actionsPx = it.width }) { ToolbarGroup(actions) }
             }
         }
     }
+}
+
+/** After switching tabs: back to the first row, with the tabs staying where they are. */
+suspend fun LazyListState.toFirstRow(density: Density, docked: Boolean = true) {
+    val rest = with(density) { (if (docked) ExpandedHeight + ToolbarHeight else ExpandedHeight).roundToPx() }
+    if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > rest) scrollToItem(0, rest)
 }
 
 /** The capsule that toolbar buttons sit in. */
@@ -281,10 +345,10 @@ class BarItem(
 fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boolean = false) {
     val colors = OneUi.colors
     Row(
-        modifier.navigationBarsPadding().padding(horizontal = 22.dp, vertical = 12.dp)
+        modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .floating(CircleShape, 14.dp)
+            .floating(RoundedCornerShape(BarCorner), 14.dp)
             .padding(5.dp)
     ) {
         items.forEach { item ->
@@ -298,7 +362,7 @@ fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boole
                 else -> colors.text
             }.let { if (item.enabled) it else it.copy(alpha = 0.35f) }
             Column(
-                Modifier.weight(1f).clip(CircleShape).background(capsule)
+                Modifier.weight(1f).clip(RoundedCornerShape(BarCorner - 5.dp)).background(capsule)
                     .pressable(enabled = item.enabled, role = if (tabs) Role.Tab else Role.Button, onClick = item.onClick)
                     .height(54.dp).padding(horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -311,6 +375,29 @@ fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boole
                 )
             }
         }
+    }
+}
+
+/** The one action a page wants noticed, floating over its lower corner. [count] shows as a badge. */
+@Composable
+fun FloatingButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int = 0) {
+    val colors = OneUi.colors
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier
+            .shadow(14.dp, shape, ambientColor = colors.primary.copy(alpha = 0.5f), spotColor = colors.primary.copy(alpha = 0.6f))
+            .clip(shape).background(colors.primary)
+            .pressable(role = Role.Button, onClick = onClick)
+            .height(56.dp).padding(start = 18.dp, end = if (count > 0) 12.dp else 20.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, size = 24.dp)
+        Text(label, Modifier.padding(start = 9.dp), size = 17.sp, weight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+        if (count > 0) Text(
+            count.toString(),
+            Modifier.padding(start = 10.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).padding(horizontal = 10.dp, vertical = 3.dp),
+            size = 14.sp, weight = FontWeight.Bold, color = Color.White, maxLines = 1
+        )
     }
 }
 

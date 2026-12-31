@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only used to download the debloat list: once after installing, then when the user asks. -->
+    <!-- Used to download the debloat list, only when the user asks for a newer one. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- The app list has to show every installed app. -->

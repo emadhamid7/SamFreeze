@@ -50,7 +50,6 @@
     <string name="filter_user">Installed</string>
     <string name="filter_system">System</string>
     <string name="filter_frozen">Frozen</string>
-    <string name="filter_favorites">Favorites</string>
     <string name="filter_running">Running</string>
     <string name="filter_in_list">In list</string>
     <string name="switch_hint">Turn on the switch to freeze an app. It stays installed and keeps its data, but it can\'t run or use battery until you unfreeze it.</string>
@@ -69,8 +68,6 @@
     <string name="no_apps_here">None of your apps are in this group</string>
     <string name="no_frozen_apps">No frozen apps</string>
     <string name="no_frozen_apps_body">Apps you freeze will appear here.</string>
-    <string name="no_favorites">No favorites</string>
-    <string name="no_favorites_body">Tap the star on an app\'s page to add it here.</string>
     <string name="name_and_n_more">%1$s and %2$d more</string>
 
     <!-- Freezing -->
@@ -141,11 +138,6 @@
     <string name="storage">Storage</string>
     <string name="used_of_total">%1$s GB of %2$s GB</string>
     <string name="frozen_apps">Frozen apps</string>
-    <string name="debloat">Debloat</string>
-    <plurals name="n_safe_to_freeze">
-        <item quantity="one">%d app is safe to freeze</item>
-        <item quantity="other">%d apps are safe to freeze</item>
-    </plurals>
     <string name="unused_apps">Unused apps</string>
     <string name="unused_apps_desc">Not opened for 30 days or more</string>
     <string name="no_unused_apps">No unused apps</string>
@@ -170,6 +162,14 @@
     <string name="app_restored">%1$s restored.</string>
 
     <!-- Debloat levels -->
+    <string name="debloat">Debloat</string>
+    <string name="debloat_desc">See what\'s safe to freeze</string>
+    <plurals name="n_apps_on_phone">
+        <item quantity="one">%d app on your phone</item>
+        <item quantity="other">%d apps on your phone</item>
+    </plurals>
+    <string name="freeze_level_body">They\'re rated safe, but check the list for anything you use first. You can unfreeze them at any time.</string>
+    <string name="debloat_source">Ratings and descriptions come from the Universal Android Debloater community list. Tap an app to see what it does before you freeze it.</string>
     <string name="level_recommended">Safe</string>
     <string name="level_recommended_desc">Bloat, duplicate apps and extras. Fine to freeze on almost any phone.</string>
     <string name="level_advanced">Advanced</string>
@@ -212,7 +212,6 @@
     <!-- App info -->
     <string name="app_info">App info</string>
     <string name="app_gone">This app is no longer installed</string>
-    <string name="favorite">Favorite</string>
     <string name="open">Open</string>
     <string name="open_in_settings">Open in Settings</string>
     <string name="copy_package_name">Copy package name</string>
@@ -228,9 +227,6 @@
     <string name="app_details">App details</string>
     <string name="package_name">Package name</string>
     <string name="version">Version</string>
-    <string name="type">Type</string>
-    <string name="system_app">System app</string>
-    <string name="user_app">Installed app</string>
     <string name="uid">User ID (UID)</string>
     <string name="location">Location</string>
     <string name="force_stop">Force stop</string>
@@ -241,6 +237,59 @@
     <string name="uninstall_system_body">The app and its data will be removed for you, but it stays on the system partition. You can restore it later from App care.</string>
     <string name="uninstall_user_body">The app and all of its data will be deleted. You\'ll have to download it again to get it back.</string>
     <string name="app_uninstalled">%1$s uninstalled.</string>
+
+    <string name="uninstall_risky">This app can affect how your phone works, or whether it starts up. Freezing it first is safer.</string>
+    <string name="what_it_does">What it does</string>
+    <string name="not_rated">Not rated</string>
+    <string name="no_description_system">This system app isn\'t in the debloat list yet, so nobody has rated it. Check its permissions and where it comes from below, or search for it online before you freeze it.</string>
+    <string name="no_description_user">You or another app installed this. Freezing it won\'t affect the rest of your phone.</string>
+    <string name="search_online">Search online</string>
+    <string name="permissions">Permissions</string>
+    <string name="can_access">Can access</string>
+    <string name="can_also">Can also</string>
+    <string name="asked_not_allowed">Asked for, but not allowed</string>
+    <string name="nothing_sensitive">Nothing personal</string>
+    <string name="allowed">Allowed</string>
+    <string name="not_allowed">Not allowed</string>
+    <plurals name="see_all_permissions">
+        <item quantity="one">See %d permission</item>
+        <item quantity="other">See all %d permissions</item>
+    </plurals>
+    <string name="access_location">Location</string>
+    <string name="access_camera">Camera</string>
+    <string name="access_microphone">Microphone</string>
+    <string name="access_contacts">Contacts</string>
+    <string name="access_phone">Phone</string>
+    <string name="access_call_logs">Call logs</string>
+    <string name="access_messages">Text messages</string>
+    <string name="access_calendar">Calendar</string>
+    <string name="access_files">Photos and files</string>
+    <string name="access_nearby">Nearby devices</string>
+    <string name="access_health">Body sensors and activity</string>
+    <string name="access_notifications">Notifications</string>
+    <string name="access_internet">Use the internet</string>
+    <string name="access_boot">Start when the phone turns on</string>
+    <string name="access_overlay">Show over other apps</string>
+    <string name="access_install">Install or remove apps</string>
+    <string name="access_settings">Change phone settings</string>
+    <string name="access_usage">See which apps you use</string>
+    <string name="origin">Where it comes from</string>
+    <string name="comes_from">Source</string>
+    <string name="origin_system">Part of the phone\'s software</string>
+    <string name="origin_privileged">Part of the phone\'s software, with extra system access</string>
+    <string name="origin_product">Added by the phone maker (product partition)</string>
+    <string name="origin_vendor">Hardware support (vendor partition)</string>
+    <string name="origin_region">Added for your region or carrier (CSC)</string>
+    <string name="origin_updated">Came with the phone, updated since</string>
+    <string name="origin_installed">Installed later</string>
+    <string name="part_of_system">Runs as part of Android</string>
+    <string name="part_of_system_desc">Shares its identity with core system services, so freezing it is riskier</string>
+    <string name="installed_by">Installed by</string>
+    <string name="last_updated">Last updated</string>
+    <string name="made_for">Made for</string>
+    <string name="android_api">Android API %1$d</string>
+    <string name="parts">Contents</string>
+    <string name="parts_detail">%1$d screens, %2$d background services</string>
 
     <!-- Settings -->
     <string name="settings">Settings</string>
@@ -267,7 +316,7 @@
     <string name="every_week">Every week</string>
     <string name="backup">Backup</string>
     <string name="backup_export">Back up</string>
-    <string name="backup_export_desc">Save your frozen apps, Quick stop list, favorites and modes to a file</string>
+    <string name="backup_export_desc">Save your frozen apps, Quick stop list and modes to a file</string>
     <string name="backup_import">Restore</string>
     <string name="backup_import_desc">Freeze the same apps again and bring back your lists</string>
     <string name="backup_saved">Backup saved.</string>
@@ -277,7 +326,7 @@
     <string name="from_backup">Restored from backup</string>
     <string name="advanced">Advanced</string>
     <string name="allow_uninstall">Allow uninstalling</string>
-    <string name="allow_uninstall_desc">Add Uninstall to the menu on each app\'s page</string>
+    <string name="allow_uninstall_desc">Show an Uninstall button on each app\'s page</string>
 
     <!-- About -->
     <string name="about">About SamFreeze</string>
@@ -286,6 +335,8 @@
     <string name="github_desc">Source code and releases</string>
     <string name="telegram">Telegram</string>
     <string name="telegram_desc">News and help</string>
+    <string name="coffee">Buy me a coffee</string>
+    <string name="coffee_desc">Support SamFreeze</string>
     <string name="credits">Credits</string>
     <string name="credit_emad">Emad Hamid</string>
     <string name="credit_emad_desc">Creator and developer</string>

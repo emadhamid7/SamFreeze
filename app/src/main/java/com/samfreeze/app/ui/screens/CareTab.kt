@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
-import com.samfreeze.app.model.FreezeLevel
 import com.samfreeze.app.ui.MainViewModel
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.oneui.Card
@@ -84,7 +83,7 @@ fun CareTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     PillButton(
                         stringResource(if (state.frozenCount > 0) R.string.view_frozen_apps else R.string.find_bloat),
-                        onClick = { open(if (state.frozenCount > 0) Routes.FROZEN else Routes.LEVELS) },
+                        onClick = { open(if (state.frozenCount > 0) Routes.FROZEN else Routes.DEBLOAT) },
                         quiet = state.frozenCount > 0
                     )
                 }
@@ -99,14 +98,8 @@ fun CareTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
             }
         }
         item(key = "tools") {
-            val recommended = state.apps.count { !it.isFrozen && it.uadInfo?.freezeLevel == FreezeLevel.RECOMMENDED }
             val unused = unusedApps(state)?.size
             Card(Modifier.padding(top = 10.dp)) {
-                Tool(
-                    Icons.Layers, Color(0xFF387AFF), stringResource(R.string.debloat),
-                    pluralStringResource(R.plurals.n_safe_to_freeze, recommended, recommended)
-                ) { open(Routes.LEVELS) }
-                Divider(ToolDividerInset)
                 Tool(
                     Icons.Moon, Color(0xFF6C5CE7), stringResource(R.string.unused_apps),
                     if (unused == null) stringResource(R.string.unused_apps_desc)

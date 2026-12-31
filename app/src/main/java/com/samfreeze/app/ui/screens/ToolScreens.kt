@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +38,6 @@ import com.samfreeze.app.ui.RootState
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.formatBytes
 import com.samfreeze.app.ui.oneui.Card
-import com.samfreeze.app.ui.oneui.Chips
 import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.EmptyState
 import com.samfreeze.app.ui.oneui.Hint
@@ -49,10 +49,12 @@ import com.samfreeze.app.ui.oneui.MoreButton
 import com.samfreeze.app.ui.oneui.PillButton
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SectionTitle
+import com.samfreeze.app.ui.oneui.Segments
 import com.samfreeze.app.ui.oneui.Spinner
 import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.oneui.cardItems
+import com.samfreeze.app.ui.oneui.toFirstRow
 import com.samfreeze.app.ui.theme.OneUi
 import com.samfreeze.app.ui.theme.riskColor
 import kotlinx.coroutines.launch
@@ -82,59 +84,75 @@ private fun rememberFreezeRequest(state: UiState, vm: MainViewModel): (AppInfo, 
     }
 }
 
-/** Apps the debloat list knows, sorted by how safe they are to freeze. */
+/** Apps the UAD list knows, grouped by how safe they are to freeze. */
 @Composable
-fun LevelsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
+fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     var level by rememberSaveable { mutableStateOf(FreezeLevel.RECOMMENDED) }
     var confirmAll by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
     val requestFreeze = rememberFreezeRequest(state, vm)
     val apps = remember(state.apps, level) { state.apps.filter { it.uadInfo?.freezeLevel == level }.byName() }
     val active = apps.filter { !it.isFrozen }
 
+    var shown by remember { mutableStateOf(level) }
+    LaunchedEffect(level) {
+        if (shown != level) {
+            shown = level
+            listState.toFirstRow(density, docked = false)
+        }
+    }
+
     Screen(
         title = stringResource(R.string.debloat),
-        subtitle = stringResource(R.string.list_size, state.listSize),
+        subtitle = stringResource(R.string.debloat_desc),
         onBack = onBack,
+        listState = listState,
+        pinned = if (state.loading) null else {
+            {
+                Segments(
+                    FreezeLevel.values().map { it to levelName(it) }, level, { level = it },
+                    dot = { riskColor(it) }, modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        },
         actions = {
             MoreButton(
-                listOf(
-                    MenuItem(stringResource(R.string.update_list), enabled = !state.listUpdating) { vm.updateDebloatList() }
-                )
+                listOf(MenuItem(stringResource(R.string.update_list), enabled = !state.listUpdating) { vm.updateDebloatList() })
             )
         }
     ) {
         if (notReady(state, vm::checkRoot)) return@Screen
-        item(key = "chips") {
-            Chips(FreezeLevel.values().map { it to levelName(it) }, level, { level = it }, dot = { riskColor(it) })
-        }
         item(key = "about") {
-            Column {
-                Hint(levelDescription(level))
-                // Only the safe level can be frozen in one go. The rest deserve a look one by one.
-                if (level == FreezeLevel.RECOMMENDED && active.isNotEmpty()) {
-                    PillButton(
+            Card(Modifier.padding(top = 4.dp, bottom = 10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 17.dp)) {
+                    Text(pluralStringResource(R.plurals.n_apps_on_phone, apps.size, apps.size), weight = FontWeight.SemiBold)
+                    Text(levelDescription(level), Modifier.padding(top = 3.dp), size = 14.sp, color = OneUi.colors.textSecondary)
+                    // Only the safe group can be frozen in one go. The rest deserve a look one by one.
+                    if (level == FreezeLevel.RECOMMENDED && active.isNotEmpty()) PillButton(
                         pluralStringResource(R.plurals.freeze_all_n, active.size, active.size), { confirmAll = true },
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                        Modifier.fillMaxWidth().padding(top = 15.dp)
                     )
-                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
         if (apps.isEmpty()) item(key = "empty") { EmptyState(Icons.Check, stringResource(R.string.no_apps_here)) }
         else cardItems(apps, key = { it.packageName }, dividerInset = AppDividerInset) { app ->
             val frozen = state.showsFrozen(app)
+            val openInfo = { open(Routes.details(app.packageName)) }
             AppRow(
-                app, frozen = frozen,
-                subtitle = app.uadInfo?.description?.trim()?.lineSequence()?.firstOrNull()?.ifEmpty { null } ?: app.packageName,
-                onClick = { open(Routes.details(app.packageName)) },
-                trailing = { Switch(frozen, { requestFreeze(app, it) }) }
+                app, frozen = frozen, subtitleLines = 2,
+                subtitle = app.uadInfo?.description?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: app.packageName,
+                onClick = openInfo,
+                trailing = { RowSwitch(frozen, { requestFreeze(app, it) }, onInfo = openInfo) }
             )
         }
+        item(key = "source") { Hint(stringResource(R.string.debloat_source)) }
     }
 
     if (confirmAll) ConfirmDialog(
         title = pluralStringResource(R.plurals.freeze_n_title, active.size, active.size),
-        message = stringResource(R.string.freeze_body_many),
+        message = stringResource(R.string.freeze_level_body),
         confirm = stringResource(R.string.freeze),
         onDismiss = { confirmAll = false }
     ) { vm.setFrozen(active.map { it.packageName }, freeze = true) }

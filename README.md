@@ -8,15 +8,15 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 
 **Apps**
 - Freeze or unfreeze with one switch, or many apps at once
-- Search, favorites, and sorting by name, size, last used or install date
-- App info with size, cache, last use, background usage control and what the app does
+- **Debloat**: your apps grouped by how safe they are to freeze, with a description of each one
+- Search, and sorting by name, size, last used or install date
+- App info: what the app does, its permissions, where it comes from, size, cache and last use
 
 **Quick stop**
 - A list of apps to force stop with one tap
 - Also from a home screen widget, a quick panel button, or on a schedule
 
 **App care**
-- Debloat: your apps grouped by how safe they are to freeze
 - Unused apps: everything you haven't opened for 30 days
 - Modes: groups of apps that freeze and unfreeze together
 - Clean cache, now or on a schedule
@@ -32,7 +32,7 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 - Apps your phone can't do without are never listed: System UI, Settings, the phone and permission services, your home screen, your root manager, and SamFreeze itself.
 - Expert and Unsafe apps always ask before freezing.
 - Nothing is written to a system partition. Apps are disabled with `pm disable-user` for the current user, so `pm enable <package>` from ADB undoes it.
-- The only network use is downloading the debloat list: once after installing, then when you ask for it.
+- The only network use is updating the debloat list, when you ask for it. The full list comes with the app.
 
 ## Building
 

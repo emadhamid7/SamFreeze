@@ -12,6 +12,7 @@ import com.samfreeze.app.SamFreezeApp
 import com.samfreeze.app.data.AppSettings
 import com.samfreeze.app.data.Backup
 import com.samfreeze.app.data.PackageRepository.OpResult
+import com.samfreeze.app.model.AppDetails
 import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.AppState
 import com.samfreeze.app.model.AppStorage
@@ -99,11 +100,6 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         viewModelScope.launch { prefs.modes.collect { v -> _state.update { it.copy(modes = v) } } }
         viewModelScope.launch { prefs.history.collect { v -> _state.update { it.copy(history = v) } } }
         viewModelScope.launch {
-            prefs.favorites.collect { favorites ->
-                _state.update { s -> s.copy(apps = s.apps.map { it.copy(isFavorite = it.packageName in favorites) }) }
-            }
-        }
-        viewModelScope.launch {
             app.uadList.entries.collect { list ->
                 _state.update { s -> s.copy(listSize = list.size, apps = s.apps.withDebloatInfo(list)) }
             }
@@ -138,13 +134,11 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         return viewModelScope.launch {
             val apps = packages.loadInstalledApps()
             val running = packages.runningPackages()
-            val favorites = prefs.favorites.first()
             _state.update { s ->
                 s.copy(
                     loading = false,
-                    apps = apps.map {
-                        it.copy(isFavorite = it.packageName in favorites, isRunning = it.packageName in running)
-                    }.withDebloatInfo(app.uadList.entries.value)
+                    apps = apps.map { it.copy(isRunning = it.packageName in running) }
+                        .withDebloatInfo(app.uadList.entries.value)
                 )
             }
             refreshDeviceStats()
@@ -383,11 +377,12 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
     suspend fun setBackgroundAllowed(packageName: String, allowed: Boolean): Boolean =
         packages.setBackgroundAllowed(packageName, allowed)
 
+    suspend fun details(packageName: String): AppDetails? = packages.details(packageName)
+
     fun launchIntent(packageName: String) = packages.launchIntent(packageName)
 
     // ---- Lists, modes, history ----
 
-    fun toggleFavorite(packageName: String) = edit { prefs.toggleFavorite(packageName) }
     fun toggleQuickStop(packageName: String) = edit { prefs.toggleQuickStop(packageName) }
     fun clearQuickStop() = edit { prefs.clearQuickStop() }
 
@@ -436,7 +431,6 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
     suspend fun createBackup(): Backup = Backup(
         frozen = _state.value.apps.filter { it.isFrozen }.map { it.packageName }.toSet(),
         quickStop = prefs.quickStopList.first(),
-        favorites = prefs.favorites.first(),
         modes = prefs.modes.first()
     )
 
@@ -444,7 +438,6 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
     suspend fun applyBackup(backup: Backup) {
         val installed = _state.value.apps.mapTo(HashSet()) { it.packageName }
         prefs.addToQuickStop(backup.quickStop.intersect(installed))
-        prefs.addFavorites(backup.favorites.intersect(installed))
         backup.modes.forEach { prefs.saveMode(it) }
         val toFreeze = _state.value.apps.filter { it.packageName in backup.frozen && !it.isFrozen }
         if (toFreeze.isEmpty()) toast(app.getString(R.string.backup_restored))

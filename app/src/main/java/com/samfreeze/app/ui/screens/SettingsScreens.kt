@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -62,6 +63,7 @@ import kotlinx.coroutines.withContext
 private const val REPO_URL = "https://github.com/emadhamid7/SamFreeze"
 private const val PROFILE_URL = "https://github.com/emadhamid7"
 private const val TELEGRAM_URL = "https://t.me/Samfreeze"
+private const val COFFEE_URL = "https://buymeacoffee.com/Eimad"
 private const val UAD_URL = "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation"
 
 @Composable
@@ -260,10 +262,11 @@ fun AboutScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
     }
     fun browse(url: String) = context.open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
-    Screen(title = stringResource(R.string.about), onBack = onBack, expandable = false) {
+    // No toolbar title: the name right below already says it.
+    Screen(title = "", onBack = onBack, expandable = false) {
         item(key = "head") {
-            Column(Modifier.fillMaxWidth().padding(vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)))
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AppLogo()
                 Text(stringResource(R.string.app_name), Modifier.padding(top = 16.dp), size = 28.sp, weight = FontWeight.SemiBold)
                 Text(stringResource(R.string.version_n, version), Modifier.padding(top = 2.dp), size = 15.sp, color = OneUi.colors.textSecondary)
                 Text(
@@ -280,6 +283,9 @@ fun AboutScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
                 Divider(ICON_INSET)
                 ListRow(stringResource(R.string.telegram), subtitle = stringResource(R.string.telegram_desc), onClick = { browse(TELEGRAM_URL) },
                     leading = { LinkIcon(R.drawable.ic_telegram) })
+                Divider(ICON_INSET)
+                ListRow(stringResource(R.string.coffee), subtitle = stringResource(R.string.coffee_desc), onClick = { browse(COFFEE_URL) },
+                    leading = { LinkIcon(R.drawable.ic_coffee) })
             }
         }
         item(key = "credits") {
@@ -294,6 +300,14 @@ fun AboutScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
                 size = 14.sp, color = OneUi.colors.textSecondary, align = TextAlign.Center
             )
         }
+    }
+}
+
+/** The launcher icon, put together from its two layers and cropped the way a home screen does it. */
+@Composable
+private fun AppLogo() = Box(Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)), Alignment.Center) {
+    listOf(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground).forEach {
+        Image(painterResource(it), null, Modifier.requiredSize(126.dp))
     }
 }
 
