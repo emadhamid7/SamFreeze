@@ -125,11 +125,12 @@ fun ListRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    haptic: Haptic? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val press = if (onClick == null) Modifier
-    else Modifier.pressable(enabled = enabled, onLongClick = onLongClick, onClick = onClick)
+    else Modifier.pressable(enabled = enabled, onLongClick = onLongClick, haptic = haptic, onClick = onClick)
     Row(
         modifier.fillMaxWidth().then(press).alpha(if (enabled) 1f else 0.4f)
             .defaultMinSize(minHeight = 62.dp)
@@ -164,6 +165,7 @@ fun SwitchRow(
 ) {
     ListRow(
         title = title, subtitle = subtitle, enabled = enabled,
+        haptic = if (checked) Haptic.SWITCH_OFF else Haptic.SWITCH_ON,
         onClick = { onCheckedChange(!checked) },
         trailing = { Switch(checked, onCheckedChange, enabled = enabled) }
     )

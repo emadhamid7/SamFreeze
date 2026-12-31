@@ -8,13 +8,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -40,8 +41,11 @@ import com.samfreeze.app.R
 import com.samfreeze.app.SamFreezeApp
 import com.samfreeze.app.model.AppInfo
 import com.samfreeze.app.model.FreezeLevel
+import com.samfreeze.app.ui.MainViewModel
+import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.oneui.CheckCircle
 import com.samfreeze.app.ui.oneui.ConfirmDialog
+import com.samfreeze.app.ui.oneui.Haptic
 import com.samfreeze.app.ui.oneui.Icon
 import com.samfreeze.app.ui.oneui.Icons
 import com.samfreeze.app.ui.oneui.ListRow
@@ -117,6 +121,7 @@ fun AppRow(
     trailing: (@Composable () -> Unit)? = null
 ) {
     ListRow(
+        haptic = if (checked != null) Haptic.TICK else null,
         title = app.label,
         titleLines = 1,
         subtitle = subtitle,
@@ -165,6 +170,35 @@ fun FreezeDialog(app: AppInfo, risky: Boolean, onDismiss: () -> Unit, onConfirm:
     onDismiss = onDismiss,
     onConfirm = onConfirm
 )
+
+/** What freezing several apps at once means, with a warning when [risky] of them can break the phone. */
+@Composable
+fun freezeManyMessage(risky: Int): String =
+    if (risky == 0) stringResource(R.string.freeze_body_many) else pluralStringResource(R.plurals.freeze_n_risky, risky, risky)
+
+/**
+ * Freezes a whole set of apps, asking first where that is wanted or when any of
+ * them can break the phone. The second argument is the name for it in History.
+ */
+@Composable
+fun rememberFreezeManyRequest(state: UiState, vm: MainViewModel): (Collection<String>, String?) -> Unit {
+    var pending by remember { mutableStateOf<Pair<List<AppInfo>, String?>?>(null) }
+    pending?.let { (apps, label) ->
+        val risky = apps.count { vm.isRisky(it) }
+        ConfirmDialog(
+            title = pluralStringResource(R.plurals.freeze_n_title, apps.size, apps.size),
+            message = freezeManyMessage(risky),
+            confirm = stringResource(R.string.freeze),
+            danger = risky > 0,
+            onDismiss = { pending = null }
+        ) { vm.setFrozen(apps.map { it.packageName }, freeze = true, label = label) }
+    }
+    return { packages, label ->
+        val apps = vm.notFrozen(packages)
+        if (apps.isNotEmpty() && (state.settings.confirmBeforeFreeze || apps.any { vm.isRisky(it) })) pending = apps to label
+        else vm.setFrozen(packages, freeze = true, label = label)
+    }
+}
 
 fun List<AppInfo>.matching(query: String): List<AppInfo> {
     val q = query.trim()

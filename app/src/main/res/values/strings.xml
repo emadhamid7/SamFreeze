@@ -190,6 +190,23 @@
     <string name="create_mode">Create mode</string>
     <string name="edit_mode">Edit mode</string>
     <string name="mode_name">Mode name</string>
+    <string name="mode">Mode</string>
+    <string name="mode_scheduled">%1$s, frozen %2$s to %3$s</string>
+    <string name="mode_schedule">Schedule</string>
+    <string name="mode_schedule_desc">Freeze and unfreeze at set times</string>
+    <string name="freeze_at">Freeze at</string>
+    <string name="unfreeze_at">Unfreeze at</string>
+    <string name="schedule_no_days">Pick at least one day.</string>
+    <string name="schedule_same_time">Pick two different times.</string>
+    <string name="mode_tile">Quick panel button</string>
+    <string name="mode_tile_desc">Use the Mode button in the quick panel for this mode</string>
+    <string name="mode_tile_not_set">Not set</string>
+    <string name="mode_tile_none">Open a mode in SamFreeze and turn on Quick panel button first.</string>
+    <string name="mode_risky_title">Freeze without asking?</string>
+    <plurals name="mode_risky_body">
+        <item quantity="one">%d app in this mode is risky to freeze. Freezing it could break features or stop your phone from starting up. The schedule and the quick panel button won\'t ask you first.</item>
+        <item quantity="other">%d apps in this mode are risky to freeze. Freezing them could break features or stop your phone from starting up. The schedule and the quick panel button won\'t ask you first.</item>
+    </plurals>
     <string name="delete_mode_title">Delete %1$s?</string>
     <string name="delete_mode_body">Apps that are frozen now will stay frozen.</string>
 
@@ -297,6 +314,9 @@
     <string name="match_phone_theme">Match phone theme</string>
     <string name="use_palette">Use color palette</string>
     <string name="use_palette_desc">Take the accent color from your wallpaper</string>
+    <string name="vibration">Vibration</string>
+    <string name="touch_vibration">Touch vibration</string>
+    <string name="touch_vibration_desc">Vibrate for switches, buttons and long presses. Touch vibration also has to be on in your phone\'s settings.</string>
     <string name="app_list">App list</string>
     <string name="show_package_names">Show package names</string>
     <string name="show_risk_dots">Show safety dots</string>
@@ -328,7 +348,7 @@
 
     <string name="app_update">App update</string>
     <string name="update">Update</string>
-    <string name="update_app">Update SamFreeze</string>
+    <string name="check_for_updates">Check for updates</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_latest">You have the latest version (%1$s)</string>
     <string name="update_available">New version %1$s available</string>

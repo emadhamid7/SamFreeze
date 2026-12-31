@@ -1,6 +1,7 @@
 package com.samfreeze.app.ui.screens
 
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,11 +51,13 @@ import com.samfreeze.app.ui.oneui.MenuItem
 import com.samfreeze.app.ui.oneui.MoreButton
 import com.samfreeze.app.ui.oneui.PillButton
 import com.samfreeze.app.ui.oneui.Screen
+import com.samfreeze.app.ui.oneui.SearchToolbar
 import com.samfreeze.app.ui.oneui.SectionTitle
 import com.samfreeze.app.ui.oneui.Segments
 import com.samfreeze.app.ui.oneui.Spinner
 import com.samfreeze.app.ui.oneui.Switch
 import com.samfreeze.app.ui.oneui.Text
+import com.samfreeze.app.ui.oneui.ToolbarButton
 import com.samfreeze.app.ui.oneui.cardItems
 import com.samfreeze.app.ui.oneui.toFirstRow
 import com.samfreeze.app.ui.theme.OneUi
@@ -86,14 +89,27 @@ private fun rememberFreezeRequest(state: UiState, vm: MainViewModel): (AppInfo, 
     }
 }
 
-/** Apps the UAD list knows, grouped by how safe they are to freeze. */
+/** Apps the UAD list knows, grouped by how safe they are to freeze. A search looks through all groups at once. */
 @Composable
 fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     var level by rememberSaveable { mutableStateOf(FreezeLevel.RECOMMENDED) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val requestFreeze = rememberFreezeRequest(state, vm)
-    val apps = remember(state.apps, level) { state.apps.filter { it.uadInfo?.freezeLevel == level }.byName() }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    val searching = query != null
+    val words = query?.trim().orEmpty()
+    val apps = remember(state.apps, level, words) {
+        if (words.isEmpty()) state.apps.filter { it.uadInfo?.freezeLevel == level }.byName()
+        else {
+            val rated = state.apps.filter { it.uadInfo != null }
+            val named = rated.matching(words).byName()
+            // Apps that only mention it in their description come after those that are called it.
+            named + (rated - named.toSet()).filter { it.uadInfo?.description?.contains(words, ignoreCase = true) == true }.byName()
+        }
+    }
+    BackHandler(enabled = searching) { query = null }
+    LaunchedEffect(words) { if (searching) listState.scrollToItem(0) }
 
     var shown by remember { mutableStateOf(level) }
     LaunchedEffect(level) {
@@ -108,7 +124,12 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         subtitle = stringResource(R.string.debloat_desc),
         onBack = onBack,
         listState = listState,
-        pinned = if (state.loading) null else {
+        expandable = !searching,
+        toolbar = if (!searching) null else {
+            { SearchToolbar(query.orEmpty(), { query = it }, onClose = { query = null }) }
+        },
+        actions = { ToolbarButton(Icons.Search, stringResource(R.string.search), { query = "" }) },
+        pinned = if (state.loading || searching) null else {
             {
                 Segments(
                     FreezeLevel.values().map { it to levelName(it) }, level, { level = it },
@@ -118,7 +139,7 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
         },
     ) {
         if (notReady(state, vm::checkRoot)) return@Screen
-        item(key = "about") {
+        if (!searching) item(key = "about") {
             Card(Modifier.padding(top = 4.dp, bottom = 10.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 17.dp)) {
                     Text(pluralStringResource(R.plurals.n_apps_on_phone, apps.size, apps.size), weight = FontWeight.SemiBold)
@@ -139,12 +160,16 @@ fun DebloatScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onB
                 }
             }
         }
-        if (apps.isEmpty()) item(key = "empty") { EmptyState(Icons.Check, stringResource(R.string.no_apps_here)) }
+        if (apps.isEmpty()) item(key = "empty") {
+            if (words.isEmpty()) EmptyState(Icons.Check, stringResource(R.string.no_apps_here))
+            else EmptyState(Icons.Search, stringResource(R.string.no_results))
+        }
         else cardItems(apps, key = { it.packageName }, dividerInset = AppDividerInset) { app ->
             val frozen = state.showsFrozen(app)
             val openInfo = { open(Routes.details(app.packageName)) }
             AppRow(
                 app, frozen = frozen, subtitleLines = 2,
+                showRisk = words.isNotEmpty(), // Results come from every group.
                 subtitle = app.uadInfo?.description?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: app.packageName,
                 onClick = openInfo,
                 trailing = { RowSwitch(frozen, { requestFreeze(app, it) }, onInfo = openInfo) }
@@ -250,10 +275,12 @@ fun UnusedScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBa
             }
         }
     }
+    val risky = remember(unused, confirmAll) { if (confirmAll) unused.orEmpty().count { vm.isRisky(it) } else 0 }
     if (confirmAll && unused != null) ConfirmDialog(
         title = pluralStringResource(R.plurals.freeze_n_title, unused.size, unused.size),
-        message = stringResource(R.string.freeze_body_many),
+        message = freezeManyMessage(risky),
         confirm = stringResource(R.string.freeze),
+        danger = risky > 0,
         onDismiss = { confirmAll = false }
     ) {
         frozenHere = frozenHere + unused.map { it.packageName }
@@ -361,6 +388,7 @@ fun RemovedScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
 fun HistoryScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val requestFreeze = rememberFreezeManyRequest(state, vm)
     val days = remember(state.history) {
         state.history.groupBy {
             DateUtils.getRelativeTimeSpanString(it.time, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString()
@@ -377,7 +405,10 @@ fun HistoryScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
             days.forEach { (day, entries) ->
                 item(key = "day_$day") { SectionTitle(day) }
                 cardItems(entries.withIndex().toList(), key = { "$day${it.index}_${it.value.time}" }, dividerInset = 76.dp) { (_, entry) ->
-                    HistoryRow(entry, vm, canUndo = state.apps.isNotEmpty())
+                    HistoryRow(entry, canUndo = state.apps.isNotEmpty()) {
+                        if (entry.action == HistoryAction.UNFREEZE) requestFreeze(entry.packages, null)
+                        else vm.setFrozen(entry.packages, freeze = false)
+                    }
                 }
             }
         }
@@ -392,7 +423,7 @@ fun HistoryScreen(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntry, vm: MainViewModel, canUndo: Boolean) {
+private fun HistoryRow(entry: HistoryEntry, canUndo: Boolean, onUndo: () -> Unit) {
     val (icon, color, name) = when (entry.action) {
         HistoryAction.FREEZE -> Triple(Icons.Snowflake, Color(0xFF387AFF), R.string.history_frozen)
         HistoryAction.UNFREEZE -> Triple(Icons.Sun, Color(0xFFFF8126), R.string.history_unfrozen)
@@ -411,9 +442,7 @@ private fun HistoryRow(entry: HistoryEntry, vm: MainViewModel, canUndo: Boolean)
         trailing = if (!undoable || !canUndo) null else {
             {
                 PillButton(
-                    stringResource(R.string.undo),
-                    { vm.setFrozen(entry.packages, freeze = entry.action == HistoryAction.UNFREEZE) },
-                    quiet = true, small = true
+                    stringResource(R.string.undo), onUndo, quiet = true, small = true
                 )
             }
         }

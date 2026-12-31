@@ -36,7 +36,9 @@ import com.samfreeze.app.ui.oneui.BarItem
 import com.samfreeze.app.ui.oneui.Dialog
 import com.samfreeze.app.ui.oneui.DialogButton
 import com.samfreeze.app.ui.oneui.FloatingBar
+import com.samfreeze.app.ui.oneui.Haptic
 import com.samfreeze.app.ui.oneui.Icons
+import com.samfreeze.app.ui.oneui.LocalHaptics
 import com.samfreeze.app.ui.oneui.OverlayHost
 import com.samfreeze.app.ui.oneui.Text
 import com.samfreeze.app.ui.screens.AboutScreen
@@ -89,6 +91,15 @@ fun App(state: UiState, vm: MainViewModel, request: TabRequest? = null, startSta
         goingBack = true
         screens.removeState(stack.last())
         stack = stack.dropLast(1)
+    }
+
+    // A long job is felt when it ends, and so is anything that went wrong.
+    val haptics = LocalHaptics.current
+    var working by remember { mutableStateOf(false) }
+    LaunchedEffect(state.progress != null, state.failures) {
+        if (state.failures != null) haptics.play(Haptic.FAILED)
+        else if (working && state.progress == null) haptics.play(Haptic.DONE)
+        working = state.progress != null
     }
 
     OverlayHost {

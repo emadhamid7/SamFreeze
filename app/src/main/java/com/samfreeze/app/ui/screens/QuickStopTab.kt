@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
 import com.samfreeze.app.model.AppFilter
 import com.samfreeze.app.ui.MainViewModel
+import com.samfreeze.app.ui.RootState
 import com.samfreeze.app.ui.UiState
 import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.Chips
@@ -78,6 +79,9 @@ fun QuickStopTab(state: UiState, vm: MainViewModel, open: (String) -> Unit) {
             listState = listState,
             expandable = !searching,
             bottomSpace = FloatingBarSpace,
+            onRefresh = if (state.root == RootState.AVAILABLE && !state.loading && !searching) {
+                { vm.refresh().join() }
+            } else null,
             toolbar = if (!searching) null else {
                 { SearchToolbar(query.orEmpty(), { query = it }, onClose = { query = null }) }
             },

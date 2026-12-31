@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -24,6 +25,7 @@ private val Context.dataStore by preferencesDataStore(name = "samfreeze_prefs")
 data class AppSettings(
     val theme: String = "system", // "system" | "light" | "dark"
     val usePalette: Boolean = false,
+    val vibrate: Boolean = true,
     val showPackageNames: Boolean = true,
     val showRiskDots: Boolean = true,
     val confirmBeforeFreeze: Boolean = false,
@@ -42,6 +44,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME = stringPreferencesKey("theme")
         val USE_PALETTE = booleanPreferencesKey("use_palette")
+        val VIBRATE = booleanPreferencesKey("vibrate")
         val SHOW_PACKAGE_NAMES = booleanPreferencesKey("show_package_names")
         val SHOW_RISK_DOTS = booleanPreferencesKey("show_risk_dots")
         val CONFIRM_BEFORE_FREEZE = booleanPreferencesKey("confirm_before_freeze")
@@ -53,6 +56,8 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val QUICK_STOP_LIST = stringSetPreferencesKey("quick_stop_list")
         val MODES = stringPreferencesKey("modes")
+        val TILE_MODE = stringPreferencesKey("tile_mode")
+        val MODES_CHECKED_AT = longPreferencesKey("modes_checked_at")
         val HISTORY = stringPreferencesKey("history")
     }
 
@@ -67,6 +72,7 @@ class PreferencesRepository(private val context: Context) {
         AppSettings(
             theme = p[Keys.THEME] ?: "system",
             usePalette = p[Keys.USE_PALETTE] ?: false,
+            vibrate = p[Keys.VIBRATE] ?: true,
             showPackageNames = p[Keys.SHOW_PACKAGE_NAMES] ?: true,
             showRiskDots = p[Keys.SHOW_RISK_DOTS] ?: true,
             confirmBeforeFreeze = p[Keys.CONFIRM_BEFORE_FREEZE] ?: false,
@@ -81,6 +87,7 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setTheme(value: String) = write(Keys.THEME, value)
     suspend fun setUsePalette(value: Boolean) = write(Keys.USE_PALETTE, value)
+    suspend fun setVibrate(value: Boolean) = write(Keys.VIBRATE, value)
     suspend fun setShowPackageNames(value: Boolean) = write(Keys.SHOW_PACKAGE_NAMES, value)
     suspend fun setShowRiskDots(value: Boolean) = write(Keys.SHOW_RISK_DOTS, value)
     suspend fun setConfirmBeforeFreeze(value: Boolean) = write(Keys.CONFIRM_BEFORE_FREEZE, value)
@@ -120,6 +127,26 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun deleteMode(id: String) = changeModes { list -> list.filter { it.id != id } }
+
+    suspend fun modesNow(): List<Mode> = modes.first()
+
+    /** The id of the mode behind the quick panel button, or null when none was picked. */
+    val tileMode: Flow<String?> = read { p -> p[Keys.TILE_MODE]?.ifEmpty { null } }
+
+    /** Puts the mode with this [id] behind the quick panel button, or takes it away from there. */
+    suspend fun setTileMode(id: String, on: Boolean) {
+        context.dataStore.edit {
+            if (on) it[Keys.TILE_MODE] = id
+            else if (it[Keys.TILE_MODE] == id) it.remove(Keys.TILE_MODE)
+        }
+    }
+
+    suspend fun tileModeNow(): Mode? = tileMode.first()?.let { id -> modesNow().firstOrNull { it.id == id } }
+
+    /** Up to when scheduled changes have been carried out. 0 before the first time. */
+    suspend fun modesCheckedAt(): Long = context.dataStore.data.first()[Keys.MODES_CHECKED_AT] ?: 0L
+
+    suspend fun setModesCheckedAt(time: Long) = write(Keys.MODES_CHECKED_AT, time)
 
     // ---- History ----
 

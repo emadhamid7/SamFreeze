@@ -22,6 +22,7 @@ import com.samfreeze.app.model.HistoryAction
 import com.samfreeze.app.model.HistoryEntry
 import com.samfreeze.app.model.Mode
 import com.samfreeze.app.model.UadPackageInfo
+import com.samfreeze.app.modes.ModeScheduler
 import com.samfreeze.app.util.ProtectedPackages
 import com.samfreeze.app.work.Automation
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,8 @@ data class UiState(
     val settings: AppSettings = AppSettings(),
     val quickStop: Set<String> = emptySet(),
     val modes: List<Mode> = emptyList(),
+    /** The mode behind the quick panel button. */
+    val tileMode: String? = null,
     val history: List<HistoryEntry> = emptyList(),
     val storage: Map<String, AppStorage> = emptyMap(),
     /** Null until it has been read. */
@@ -111,6 +114,8 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         viewModelScope.launch { prefs.settings.collect { v -> _state.update { it.copy(settings = v, settingsLoaded = true) } } }
         viewModelScope.launch { prefs.quickStopList.collect { v -> _state.update { it.copy(quickStop = v) } } }
         viewModelScope.launch { prefs.modes.collect { v -> _state.update { it.copy(modes = v) } } }
+        viewModelScope.launch { prefs.tileMode.collect { v -> _state.update { it.copy(tileMode = v) } } }
+        viewModelScope.launch { app.changedOutside.collect { if (_state.value.root == RootState.AVAILABLE) refresh() } }
         viewModelScope.launch { prefs.history.collect { v -> _state.update { it.copy(history = v) } } }
         viewModelScope.launch {
             app.uadList.entries.collect { list ->
@@ -129,7 +134,11 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         viewModelScope.launch {
             val ok = app.rootShell.checkRoot()
             _state.update { it.copy(root = if (ok) RootState.AVAILABLE else RootState.UNAVAILABLE) }
-            if (ok) refresh()
+            if (ok) {
+                refresh()
+                // Catches up on scheduled modes that Android or a missing root got in the way of.
+                app.scope.launch { ModeScheduler.sync(app) }
+            }
         }
     }
 
@@ -228,6 +237,12 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
     fun isRisky(target: AppInfo): Boolean =
         target.uadInfo?.freezeLevel.let { it == FreezeLevel.EXPERT || it == FreezeLevel.UNSAFE } ||
             target.packageName == ProtectedPackages.keyboardPackage(app)
+
+    /** The apps among [packageNames] that freezing them all would still change. */
+    fun notFrozen(packageNames: Collection<String>): List<AppInfo> {
+        val wanted = packageNames.toSet()
+        return _state.value.apps.filter { it.packageName in wanted && !it.isFrozen }
+    }
 
     fun setFrozen(target: AppInfo, freeze: Boolean, then: () -> Unit = {}) {
         val pkg = target.packageName
@@ -404,8 +419,25 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         toast(app.getString(R.string.added_to_quick_stop))
     }
 
-    fun saveMode(mode: Mode) = edit { prefs.saveMode(mode) }
-    fun deleteMode(id: String) = edit { prefs.deleteMode(id) }
+    /** [onTile] puts the mode behind the quick panel button, in place of any other. */
+    fun saveMode(mode: Mode, onTile: Boolean) = changeModes {
+        prefs.saveMode(mode)
+        prefs.setTileMode(mode.id, onTile)
+    }
+
+    fun deleteMode(id: String) = changeModes {
+        prefs.deleteMode(id)
+        prefs.setTileMode(id, false)
+    }
+
+    /** Outlives the screen, so a schedule is never saved without its alarm. */
+    private fun changeModes(change: suspend () -> Unit) {
+        app.scope.launch {
+            change()
+            ModeScheduler.reschedule(app)
+        }
+    }
+
     fun clearHistory() = edit { prefs.clearHistory() }
 
     // ---- Settings ----
@@ -487,14 +519,19 @@ class MainViewModel(private val app: SamFreezeApp, start: Boolean = true) : View
         modes = prefs.modes.first()
     )
 
-    /** Adds the lists from [backup] to the current ones, then freezes what was frozen back then. */
-    suspend fun applyBackup(backup: Backup) {
-        val installed = _state.value.apps.mapTo(HashSet()) { it.packageName }
-        prefs.addToQuickStop(backup.quickStop.intersect(installed))
-        backup.modes.forEach { prefs.saveMode(it) }
-        val toFreeze = _state.value.apps.filter { it.packageName in backup.frozen && !it.isFrozen }
-        if (toFreeze.isEmpty()) toast(app.getString(R.string.backup_restored))
-        else setFrozen(toFreeze.map { it.packageName }, freeze = true, label = app.getString(R.string.from_backup))
+    /** Adds the lists from [backup] to the current ones. Returns the apps that were frozen back then and aren't now. */
+    suspend fun applyBackup(backup: Backup): List<String> {
+        val apps = _state.value.apps
+        prefs.addToQuickStop(backup.quickStop.intersect(apps.mapTo(HashSet()) { it.packageName }))
+        backup.modes.forEach { mode ->
+            // Nobody has agreed on this phone to freezing risky apps unasked.
+            val risky = apps.any { it.packageName in mode.packages && isRisky(it) }
+            prefs.saveMode(if (risky) mode.copy(schedule = null) else mode)
+            if (risky) prefs.setTileMode(mode.id, false)
+        }
+        ModeScheduler.reschedule(app)
+        toast(app.getString(R.string.backup_restored))
+        return notFrozen(backup.frozen).map { it.packageName }
     }
 
     fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()

@@ -168,6 +168,9 @@ fun AppsTab(
             listState = listState,
             expandable = !searching,
             bottomSpace = FloatingBarSpace + 66.dp,
+            onRefresh = if (state.root == RootState.AVAILABLE && !state.loading && !selecting && !searching) {
+                { vm.refresh().join() }
+            } else null,
             toolbar = when {
                 selecting -> {
                     { titleAlpha ->
@@ -302,8 +305,7 @@ fun AppsTab(
         val risky = state.apps.count { it.packageName in selected && !it.isFrozen && vm.isRisky(it) }
         ConfirmDialog(
             title = pluralStringResource(R.plurals.freeze_n_title, selected.size, selected.size),
-            message = if (risky == 0) stringResource(R.string.freeze_body_many)
-            else pluralStringResource(R.plurals.freeze_n_risky, risky, risky),
+            message = freezeManyMessage(risky),
             confirm = stringResource(R.string.freeze),
             danger = risky > 0,
             onDismiss = { confirmSelection = false }

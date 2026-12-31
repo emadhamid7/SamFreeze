@@ -18,20 +18,21 @@ It looks and works like a stock One UI app, and runs on any rooted phone with An
 
 **App care**
 - Unused apps: everything you haven't opened for 30 days
-- Modes: groups of apps that freeze and unfreeze together
+- Modes: groups of apps that freeze and unfreeze together, by hand, on a schedule or from the quick panel
 - Clean cache, now or on a schedule
 - Removed apps: bring back system apps you uninstalled
 - History of every change, with undo
 
 **Settings**
 - Light, dark or phone theme, with an optional wallpaper accent color
+- Touch vibration, the same as in One UI's own apps
 - App updates from GitHub releases, by hand or automatically
 - Backup and restore of frozen apps, lists and modes
 
 ## Safety
 
 - Apps your phone can't do without are never listed: System UI, Settings, the phone and permission services, your home screen, your root manager, and SamFreeze itself.
-- Expert and Unsafe apps always ask before freezing.
+- Expert and Unsafe apps always ask before freezing. For a mode with a schedule or quick panel button, that happens when you save it.
 - Nothing is written to a system partition. Apps are disabled with `pm disable-user` for the current user, so `pm enable <package>` from ADB undoes it.
 - The only network use is checking for app updates and newer debloat lists, when you ask for it or turn on auto update.
 
@@ -55,7 +56,8 @@ app/src/main/java/com/samfreeze/app/
 ├── root/       su shell and the only place commands are built
 ├── data/       packages, settings, debloat list, backup
 ├── model/      plain data classes
-├── quickstop/  shared Quick stop logic and the quick panel button
+├── quickstop/  shared Quick stop logic and its quick panel button
+├── modes/      scheduled modes and their quick panel button
 ├── widget/     home screen widget
 ├── work/       scheduled jobs
 ├── util/       package checks and the protected list

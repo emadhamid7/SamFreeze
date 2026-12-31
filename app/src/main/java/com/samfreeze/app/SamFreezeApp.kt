@@ -9,6 +9,7 @@ import com.samfreeze.app.root.RootShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 /** Owns the single instance of each repository. */
@@ -22,6 +23,9 @@ class SamFreezeApp : Application() {
 
     /** For work that has to outlive the screen, widget or tile that started it. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Apps were frozen or unfrozen while the screen may be showing them. */
+    val changedOutside = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     fun prepareDebloatList() {
         scope.launch { uadList.load() }

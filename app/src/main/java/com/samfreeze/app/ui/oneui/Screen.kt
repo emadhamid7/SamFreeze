@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -76,8 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samfreeze.app.R
 import com.samfreeze.app.ui.theme.OneUi
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private val ToolbarHeight = 60.dp
 private val ExpandedHeight = 136.dp
@@ -112,9 +113,12 @@ fun Screen(
     toolbar: (@Composable (titleAlpha: () -> Float) -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     pinned: (@Composable () -> Unit)? = null,
+    /** Runs when the list is pulled down from the top, and returns once it is done. */
+    onRefresh: (suspend () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     val colors = OneUi.colors
+    val pull = rememberPullState(onRefresh)
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val headerHeight by animateDpAsState(if (expandable) ExpandedHeight else 0.dp, tween(240), label = "header")
@@ -156,7 +160,7 @@ fun Screen(
                 top = statusBar + ToolbarHeight,
                 bottom = navigationBar + bottomSpace
             ),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().nestedScroll(pull)
         ) {
             item(key = "one_ui_header") {
                 val tabs = if (pinned != null) ToolbarHeight else 0.dp
@@ -179,6 +183,8 @@ fun Screen(
             }
             content()
         }
+
+        PullIndicator(pull, statusBar + ToolbarHeight, Modifier.align(Alignment.TopCenter))
 
         // Content fades out behind the toolbar rather than being cut off.
         Box(
@@ -363,7 +369,7 @@ fun FloatingBar(items: List<BarItem>, modifier: Modifier = Modifier, tabs: Boole
             }.let { if (item.enabled) it else it.copy(alpha = 0.35f) }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(BarCorner - 5.dp)).background(capsule)
-                    .pressable(enabled = item.enabled, role = if (tabs) Role.Tab else Role.Button, onClick = item.onClick)
+                    .pressable(enabled = item.enabled, role = if (tabs) Role.Tab else Role.Button, haptic = if (tabs) Haptic.TICK else Haptic.TAP, onClick = item.onClick)
                     .height(54.dp).padding(horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -387,7 +393,7 @@ fun FloatingButton(icon: ImageVector, label: String, onClick: () -> Unit, modifi
         modifier
             .shadow(14.dp, shape, ambientColor = colors.primary.copy(alpha = 0.5f), spotColor = colors.primary.copy(alpha = 0.6f))
             .clip(shape).background(colors.primary)
-            .pressable(role = Role.Button, onClick = onClick)
+            .pressable(role = Role.Button, haptic = Haptic.TAP, onClick = onClick)
             .height(56.dp).padding(start = 18.dp, end = if (count > 0) 12.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

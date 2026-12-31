@@ -4,7 +4,7 @@ plugins {
 }
 
 // The only place the version is set. The version code follows from it: 3.1.2 becomes 30102.
-val appVersion = "3.0.0"
+val appVersion = "3.1.0"
 
 val releaseKeystore = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
 val canSignRelease = releaseKeystore.exists() && !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()

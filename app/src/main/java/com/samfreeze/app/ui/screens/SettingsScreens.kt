@@ -48,7 +48,9 @@ import com.samfreeze.app.ui.oneui.Card
 import com.samfreeze.app.ui.oneui.ChoiceDialog
 import com.samfreeze.app.ui.oneui.ConfirmDialog
 import com.samfreeze.app.ui.oneui.Divider
+import com.samfreeze.app.ui.oneui.Haptic
 import com.samfreeze.app.ui.oneui.ListRow
+import com.samfreeze.app.ui.oneui.LocalHaptics
 import com.samfreeze.app.ui.oneui.Radio
 import com.samfreeze.app.ui.oneui.Screen
 import com.samfreeze.app.ui.oneui.SectionTitle
@@ -95,6 +97,9 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     var choosingClean by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
     var choosingStop by remember { mutableStateOf(false) }
+    val haptics = LocalHaptics.current
+    val requestFreeze = rememberFreezeManyRequest(state, vm)
+    val fromBackup = stringResource(R.string.from_backup)
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -113,7 +118,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                 runCatching { context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
                     .getOrNull()?.let { Backup.fromJson(it) }
             }
-            if (backup == null) vm.toast(context.getString(R.string.backup_unreadable)) else vm.applyBackup(backup)
+            if (backup == null) vm.toast(context.getString(R.string.backup_unreadable))
+            else vm.applyBackup(backup).let { if (it.isNotEmpty()) requestFreeze(it, fromBackup) }
         }
     }
     val ready = state.root == RootState.AVAILABLE && !state.loading
@@ -137,6 +143,19 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                         subtitle = stringResource(R.string.use_palette_desc)
                     )
                 }
+            }
+        }
+        item(key = "vibration") {
+            SectionTitle(stringResource(R.string.vibration))
+            Card {
+                SwitchRow(
+                    stringResource(R.string.touch_vibration), settings.vibrate,
+                    { on ->
+                        if (on) haptics.play(Haptic.SWITCH_ON, always = true)
+                        vm.edit { setVibrate(on) }
+                    },
+                    subtitle = stringResource(R.string.touch_vibration_desc)
+                )
             }
         }
         item(key = "list") {
@@ -212,7 +231,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             Card {
                 val update = state.update
                 ListRow(
-                    stringResource(R.string.update_app),
+                    stringResource(R.string.check_for_updates),
                     subtitle = when (update) {
                         is UpdateState.Unknown -> stringResource(R.string.version_n, vm.appVersion)
                         is UpdateState.Checking -> stringResource(R.string.update_checking)

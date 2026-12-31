@@ -97,14 +97,16 @@ fun Icon(
     )
 }
 
-/** One UI's press effect: the pressed area dims for a moment instead of rippling. */
+/** One UI's press effect: the pressed area dims for a moment instead of rippling. [haptic] is felt on a tap. */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.pressable(
     enabled: Boolean = true,
     role: Role? = null,
     onLongClick: (() -> Unit)? = null,
+    haptic: Haptic? = hapticFor(role),
     onClick: () -> Unit
 ): Modifier = composed {
+    val haptics = LocalHaptics.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val overlay by animateColorAsState(
@@ -119,14 +121,15 @@ fun Modifier.pressable(
         indication = null,
         enabled = enabled,
         role = role,
-        onLongClick = onLongClick,
-        onClick = onClick
+        onLongClick = onLongClick?.let { action -> { haptics.play(Haptic.LONG_PRESS); action() } },
+        onClick = { haptic?.let { haptics.play(it) }; onClick() }
     )
 }
 
 @Composable
 fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = OneUi.colors
+    val haptics = LocalHaptics.current
     val track by animateColorAsState(if (checked) colors.primary else colors.switchOff, tween(200), label = "track")
     val thumb by animateDpAsState(if (checked) 17.dp else 2.5.dp, tween(200), label = "thumb")
     val toggle = if (onCheckedChange == null) Modifier else Modifier.toggleable(
@@ -135,7 +138,7 @@ fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Mo
         indication = null,
         enabled = enabled,
         role = Role.Switch,
-        onValueChange = onCheckedChange
+        onValueChange = { haptics.switch(it); onCheckedChange(it) }
     )
     // The touch area is larger than the drawing.
     Box(modifier.then(toggle).size(48.dp, 44.dp).alpha(if (enabled) 1f else 0.4f), Alignment.Center) {
@@ -192,7 +195,7 @@ fun PillButton(
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
             .background(fill)
-            .pressable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .pressable(enabled = enabled && !busy, role = Role.Button, haptic = Haptic.TAP, onClick = onClick)
             .defaultMinSize(minHeight = if (small) 34.dp else 48.dp)
             .padding(PaddingValues(horizontal = if (small) 16.dp else 26.dp)),
         horizontalArrangement = Arrangement.Center,

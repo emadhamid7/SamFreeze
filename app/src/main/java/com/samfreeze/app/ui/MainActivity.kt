@@ -17,6 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.samfreeze.app.R
 import com.samfreeze.app.SamFreezeApp
+import com.samfreeze.app.ui.oneui.ProvideHaptics
 import com.samfreeze.app.ui.theme.SamFreezeTheme
 
 class MainActivity : ComponentActivity() {
@@ -38,7 +39,9 @@ class MainActivity : ComponentActivity() {
         publishShortcuts()
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
-            if (state.settingsLoaded) SamFreezeTheme(state.settings) { App(state, viewModel, tabRequest) }
+            if (state.settingsLoaded) SamFreezeTheme(state.settings) {
+                ProvideHaptics(state.settings.vibrate) { App(state, viewModel, tabRequest) }
+            }
         }
     }
 
